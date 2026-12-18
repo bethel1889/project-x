@@ -1,0 +1,8 @@
+---
+description: Project X context and design rules
+alwaysApply: true
+---
+Read AGENTS.md (project context, rules, sponsor adapters) before any task.
+For anything touching the voice agent, follow the Mazed Percept-1 docs at https://percept.mazed.ai (Python, LiveKit Agents, realtime model mode).
+Read UNVIBE.md before writing or changing UI code. AGENTS.md wins on conflict.
+For the one-time build, follow BUILD_PROMPT.md.
