@@ -172,7 +172,7 @@ def test_shown_seed_one_is_not_mistaken_for_seed_seven():
     base = {"operator": "oebb", "origin": "Wien Hbf", "destination": "München Hbf", "categories": ["RJ"]}
     assert match_seed(dict(base, train_number="61")) == 1
     assert match_seed(dict(base, train_number=None, departure_at="2026-12-17T08:10:00+01:00")) == 1
-    assert match_seed(dict(base, train_number=None, departure_at="2026-12-18T20:30:00+01:00")) == 7
+    assert match_seed(dict(base, train_number=None, departure_at="2026-12-18T18:30:00+01:00")) == 7
     assert match_seed(dict(base, train_number=None)) == 1
 
 

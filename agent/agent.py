@@ -14,7 +14,7 @@ from livekit.plugins import mazed
 from adapters import apify_delay
 from adapters.grok_real import read_ticket_image
 from adapters.registry import delay_provider, grok_mode
-from cases import Book, apply_seed, settle_shown_ticket
+from cases import Book, apply_seed, choose_payout, choose_route, mode_reply, settle_shown_ticket
 from events import make_event, publish
 from instructions import GREETING, INSTRUCTIONS, KEYTERMS
 from store import Store
@@ -92,6 +92,34 @@ async def entrypoint(ctx: JobContext):
                 if action == "arrive":
                     log.info("demo skip to arrival from %s", participant_identity)
                     await watcher.skip_to_arrival()
+                    return
+                if "visible" in message:
+                    await watcher.set_visible(bool(message["visible"]))
+                    return
+                if "alerts" in message:  # result of the browser permission prompt
+                    await watcher.record_alert_answer(str(message["alerts"]), source="browser")
+                    return
+                if "mode" in message:
+                    payload = mode_reply(str(message["mode"]))
+                    await publish(ctx.room, make_event(type="tool", name="set_mode", label=f"Mode: {payload.get('mode')}", data=payload))
+                    await say(payload["summary"])
+                    return
+                if "choice" in message:  # a button press: records the route, not claim consent
+                    case = book.active
+                    found = watcher.alternatives.get(case.ticket.ticket_id) if case else None
+                    payload = choose_route(
+                        book, str(message["choice"]), alternatives=found, transcript="",
+                        confirmed=bool(message.get("confirmed")), now=watcher.clock.now(),
+                    )
+                    watcher.save()
+                    await watcher.publish_watches()
+                    await publish(ctx.room, make_event(type="decision", name="choose_option", label=f"Choice: {payload.get('choice', message['choice'])}", data=payload))
+                    await say(payload["summary"])
+                    return
+                if "payout" in message:
+                    payload = choose_payout(book, str(message["payout"]))
+                    await publish(ctx.room, make_event(type="claim", name="choose_payout", label=f"Payout: {message['payout']}", data=payload))
+                    await say(payload["summary"])
                     return
                 seed = int(message["seed"])
                 log.info("demo seed %s from %s", seed, participant_identity)

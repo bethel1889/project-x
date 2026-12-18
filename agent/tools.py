@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 
 from livekit.agents import RunContext, function_tool, get_job_context
 
+from adapters import alternatives as alternatives_adapter
 from adapters import apify_delay
 from adapters.grok_real import read_ticket_image
 from adapters.registry import delay_provider, grok_mode
@@ -19,6 +20,9 @@ from cases import (
     Book,
     assess,
     attach_cause,
+    choose_payout as pick_payout,
+    choose_route,
+    mode_reply,
     attach_delay,
     identify_journey as name_journey,
     list_money as total_money,
@@ -259,7 +263,97 @@ def make_tools(book: Book, watcher=None):
         await _emit("list_money", "Money", payload, kind="money")
         return _public(payload)
 
+    @function_tool
+    async def set_mode(context: RunContext, mode: str) -> str:
+        """Call when the user picks what they want after the greeting.
+
+        Args:
+            mode: "claims" to find money from past trips, or "track" to watch the trip they are on now.
+        """
+        del context
+        payload = mode_reply(mode)
+        await _emit("set_mode", f"Mode: {payload.get('mode', 'unknown')}", payload)
+        return _public(payload)
+
+    @function_tool
+    async def answer_alerts(context: RunContext, wants_alerts: bool) -> str:
+        """Call when the user answers whether Project X may alert them in another tab.
+
+        Args:
+            wants_alerts: true if they said yes.
+        """
+        del context
+        if watcher is None:
+            return json.dumps({"ok": False, "summary": "Alerts are not available."})
+        if not wants_alerts:
+            payload = await watcher.record_alert_answer("declined", source="voice")
+            payload["summary"] = "Okay, I'll alert you here in the app only."
+        else:
+            payload = {"ok": True, "summary": "Press Allow alerts on screen, so your browser can show them."}
+            await _emit("answer_alerts", "Allow alerts", payload, kind="alert")
+        return _public(payload)
+
+    @function_tool
+    async def find_alternatives(context: RunContext) -> str:
+        """Find a faster connection for the delayed watched train. Read back only the summary.
+
+        Nothing is booked. If the search is still running, say so and offer staying on.
+        """
+        del context
+        case = book.active
+        if watcher is None or case is None or case.journey is None:
+            payload = {"ok": False, "summary": "I need a watched train first."}
+        else:
+            payload = watcher.alternatives.get(case.ticket.ticket_id) or {}
+            if not payload.get("ok"):
+                minutes = int((case.delay or {}).get("delay_minutes") or 0)
+                alternatives_adapter.start(case.ticket.ticket_id, case.fields, watcher.clock.now())
+                payload = await asyncio.to_thread(
+                    alternatives_adapter.find, case.ticket.ticket_id, case.fields,
+                    delay_minutes=minutes, now=watcher.clock.now(), wait_seconds=APIFY_WAIT_SECONDS,
+                )
+                watcher.alternatives[case.ticket.ticket_id] = payload
+        await _emit("find_alternatives", payload.get("source_label") or "Connections", payload)
+        return json.dumps({key: payload[key] for key in ("ok", "summary") if key in payload})
+
+    @function_tool
+    async def choose_option(context: RunContext, choice: str, transcript: str, confirmed: bool = False) -> str:
+        """Record the user's choice after a delay alert. Nothing is booked.
+
+        Args:
+            choice: "stay" (stay on and claim), "refund", "switch" (first offered train) or "switch:1" (second).
+            transcript: the user's exact words.
+            confirmed: for "refund", true only after the user heard that a refund means no delay compensation
+                and still said yes.
+        """
+        del context
+        found = watcher.alternatives.get(book.active.ticket.ticket_id) if watcher and book.active else None
+        now = watcher.clock.now() if watcher is not None else _now()
+        payload = choose_route(book, choice, alternatives=found, transcript=transcript, confirmed=confirmed, now=now)
+        if watcher is not None:
+            watcher.save()
+            await watcher.publish_watches()
+        await _emit("choose_option", f"Choice: {payload.get('choice', choice)}", payload, kind="decision")
+        return _public(payload)
+
+    @function_tool
+    async def choose_payout(context: RunContext, method: str) -> str:
+        """Record how a ready claim should be paid.
+
+        Args:
+            method: "bank" (money to the bank or original payment method) or "voucher".
+        """
+        del context
+        payload = pick_payout(book, method)
+        await _emit("choose_payout", f"Payout: {method}", payload, kind="claim")
+        return json.dumps({key: payload[key] for key in ("ok", "summary") if key in payload})
+
     return [
+        set_mode,
+        answer_alerts,
+        find_alternatives,
+        choose_option,
+        choose_payout,
         read_ticket,
         identify_journey,
         get_delay,

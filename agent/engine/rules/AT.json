@@ -3,9 +3,34 @@
   "status": "verified",
   "source_url": "https://www.oebb.at/de/reiseplanung-services/nach-ihrer-reise/fahrgastrechte/zugverspaetungen",
   "deadline_status": "unverified for ÖBB specifically; EU 3-month deadline is shown",
-  "long_distance": ["RJ", "RJX", "IC", "EC", "ICE", "D", "NJ", "EN"],
-  "regional": ["S", "R", "REX"],
-  "out_of_scope": ["klimaticket"],
+  "long_distance": [
+    "RJ",
+    "RJX",
+    "IC",
+    "EC",
+    "ICE",
+    "D",
+    "NJ",
+    "EN"
+  ],
+  "regional": [
+    "S",
+    "R",
+    "REX"
+  ],
+  "out_of_scope": [
+    "klimaticket"
+  ],
   "evidence_days": 7,
-  "bot_url": "https://www.oebb.at/de/reiseplanung-services/kundenservice/refundierung-chatbot"
+  "bot_url": "https://www.oebb.at/de/reiseplanung-services/kundenservice/refundierung-chatbot",
+  "payout": {
+    "default": "original_payment",
+    "voucher": {
+      "available": true,
+      "valid_years": 10,
+      "usable_on": "any ÖBB passenger services",
+      "status": "verified 2026-12-18"
+    },
+    "source_url": "https://www.oebb.at/en/fragen-und-antworten/rechte-pflichten/fahrgastrechte"
+  }
 }

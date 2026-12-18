@@ -1,0 +1,29 @@
+{
+  "seed": 7,
+  "synthetic": true,
+  "label": "Sample data",
+  "captured_at": "2026-12-18T15:30:00+01:00",
+  "note": "Made-up options for the demo when Apify is off or fails. Not real trains.",
+  "options": [
+    {
+      "train": "ICE",
+      "operator": "oebb",
+      "categories": ["ICE"],
+      "from": "Wien Hbf",
+      "to": "München Hbf",
+      "departure_at": "2026-12-18T19:12:00+01:00",
+      "arrival_at": "2026-12-18T22:05:00+01:00",
+      "transfers": 0
+    },
+    {
+      "train": "RJ",
+      "operator": "oebb",
+      "categories": ["RJ"],
+      "from": "Wien Hbf",
+      "to": "München Hbf",
+      "departure_at": "2026-12-18T19:30:00+01:00",
+      "arrival_at": "2026-12-18T23:48:00+01:00",
+      "transfers": 1
+    }
+  ]
+}

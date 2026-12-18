@@ -12,7 +12,7 @@ from adapters.registry import load_cause, load_delay, load_seed
 from domain.consent import Consent
 from domain.journey import Journey
 from domain.ticket import Ticket
-from engine.compensation import check_claim
+from engine.compensation import check_claim, rules
 from engine.deadlines import claim_deadline, evidence_deadline
 from engine.facts import Decision, TicketFacts
 
@@ -53,6 +53,9 @@ class Case:
     decision: Decision | None = None
     pack: dict | None = None
     consent: Consent | None = None
+    route_choice: str | None = None  # stay | switch | refund
+    switched_to: dict | None = None
+    payout: str = "bank"  # bank (default) | voucher
 
 
 @dataclass
@@ -322,6 +325,7 @@ def prepare_claim(book: Book, *, now: datetime) -> dict:
     case.ticket.evidence_deadline_at = evidence
     link = LINKS[case.fields["operator"]]
     amount = euros(case.decision.amount_cents)
+    payout = payout_line(case.fields["operator"], case.payout)
     copy = (
         f"Delay compensation request\n\n"
         f"Journey: {case.journey.origin} → {case.journey.destination}\n"
@@ -330,7 +334,8 @@ def prepare_claim(book: Book, *, now: datetime) -> dict:
         f"Amount: {amount}\n"
         f"Rule: {case.decision.rule_id}\n"
         f"Source: {case.decision.source_url}\n"
-        f"Deadline: {vienna_day(deadline)}\n\n"
+        f"Deadline: {vienna_day(deadline)}\n"
+        f"Payout: {payout}\n\n"
         f"Please pay delay compensation under Regulation (EU) 2021/782. "
         f"This trip was not refunded."
     )
@@ -342,6 +347,9 @@ def prepare_claim(book: Book, *, now: datetime) -> dict:
         "amount_cents": case.decision.amount_cents,
         "rule_id": case.decision.rule_id,
         "source_url": case.decision.source_url,
+        "payout": case.payout,
+        "payout_line": payout,
+        "payout_source": rules()[_RULESET[case.fields["operator"]]]["payout"]["source_url"],
     }
     extra = ""
     if evidence:
@@ -352,9 +360,120 @@ def prepare_claim(book: Book, *, now: datetime) -> dict:
         "pack": case.pack,
         "summary": (
             f"{amount} is ready on screen. Send it yourself. "
-            f"The deadline is {vienna_day(deadline)}.{extra} Shall I read the deadline again?"
+            f"The deadline is {vienna_day(deadline)}.{extra} "
+            "Paid to your bank, or as a voucher for your next ticket?"
         ),
     }
+
+
+_RULESET = {"oebb": "AT", "db": "DE"}
+
+MODE_QUESTION = "Do you want me to find money from past trips, or watch the trip you're on now?"
+
+
+def mode_reply(mode: str) -> dict:
+    mode = (mode or "").strip().lower()
+    if mode in {"claims", "find", "find claims", "past"}:
+        return {"ok": True, "mode": "claims", "summary": "Hold up a ticket from a past trip, or pick one on screen."}
+    if mode in {"track", "watch", "track my trip", "now"}:
+        return {
+            "ok": True,
+            "mode": "track",
+            "summary": "Show me the ticket for the trip you're on, or tell me the train and where you're going.",
+        }
+    return {"ok": False, "summary": MODE_QUESTION}
+
+
+def payout_line(operator: str, method: str) -> str:
+    """Payout wording from the rules files (both verified 2026-12-18 on the operators' pages)."""
+    if operator == "oebb":
+        if method == "voucher":
+            return "Request payout as ÖBB voucher (valid 10 years, usable on any ÖBB passenger services)."
+        return "Paid to the payment method used for the ticket (ÖBB default)."
+    if method == "voucher":
+        return "Request payout as a DB voucher (DB does not state how long it is valid)."
+    return "Bank transfer: enter your IBAN in DB's form yourself."
+
+
+def choose_payout(book: Book, method: str) -> dict:
+    case = book.active
+    if method not in {"bank", "voucher"}:
+        return {"ok": False, "summary": "Choose bank or voucher."}
+    if case is None or case.pack is None:
+        return {"ok": False, "summary": "There is no prepared claim yet."}
+    case.payout = method
+    line = payout_line(case.fields["operator"], method)
+    case.pack["payout"] = method
+    case.pack["payout_line"] = line
+    case.pack["copy"] = re.sub(r"Payout: .*", f"Payout: {line}", case.pack["copy"])
+    if method == "voucher" and case.fields["operator"] == "db":
+        spoken = "Noted: a DB voucher. DB's form offers a voucher or a payout; it does not say how long the voucher lasts."
+    elif method == "voucher":
+        spoken = "Noted: an ÖBB voucher, valid for 10 years on ÖBB trains. It's in the claim pack."
+    else:
+        spoken = "Noted: paid as money. It's in the claim pack."
+    return {"ok": True, "state": case.ticket.state, "pack": case.pack, "summary": spoken}
+
+
+def choose_route(
+    book: Book, choice: str, *, alternatives: dict | None, transcript: str, confirmed: bool, now: datetime
+) -> dict:
+    """After a delay alert: stay on, switch to an offered connection, or take a refund instead."""
+    case = book.active
+    if case is None or case.ticket.state != "watching":
+        return {"ok": False, "summary": "There is no delayed watched train to decide on."}
+    if choice == "stay":
+        case.route_choice = "stay"
+        if transcript.strip():
+            case.consent = Consent(case.ticket.ticket_id, transcript.strip(), now, True)
+        return {
+            "ok": True,
+            "state": "watching",
+            "choice": "stay",
+            "summary": "Staying on. I'll prepare the claim once the actual arrival is confirmed.",
+        }
+    if choice == "refund":
+        if not confirmed:
+            return {
+                "ok": True,
+                "choice": "refund",
+                "needs_confirmation": True,
+                "summary": "A refunded trip gets no delay compensation. Do you still want the refund instead?",
+            }
+        case.route_choice = "refund"
+        case.fields = dict(case.fields, refunded=True)
+        case.ticket.arrive()
+        decision = case.ticket.assess(_facts(case, now))
+        case.decision = decision
+        return {
+            "ok": True,
+            "choice": "refund",
+            "state": decision.state,
+            "amount_cents": decision.amount_cents,
+            "rule_id": decision.rule_id,
+            "summary": "Noted: refund instead. Ask the operator for the refund; there is no delay compensation on top.",
+        }
+    if choice.startswith("switch"):
+        options = (alternatives or {}).get("options") or []
+        try:
+            index = int(choice.split(":", 1)[1]) if ":" in choice else 0
+            option = options[index]
+        except (ValueError, IndexError):
+            return {"ok": False, "summary": "That connection is not on the list. Stay on, or pick one shown."}
+        case.route_choice = "switch"
+        case.switched_to = option
+        if transcript.strip():
+            case.consent = Consent(case.ticket.ticket_id, transcript.strip(), now, True)
+        return {
+            "ok": True,
+            "state": "watching",
+            "choice": "switch",
+            "summary": (
+                f"Plan: {option['summary']}. Nothing is booked. {option['coverage']} "
+                "I'll recheck from your actual arrival."
+            ),
+        }
+    return {"ok": False, "summary": "Say switch, stay on, or refund."}
 
 
 def list_money(book: Book) -> dict:
@@ -428,6 +547,8 @@ def _fill_from_seed(fields: dict, seed: dict) -> dict:
         current = merged.get(key)
         if current is None or current == "" or current == []:
             merged[key] = value
+    # Keep the marker: a matched seed is demo data, never a real train for Apify.
+    merged["seed"] = seed.get("seed")
     return merged
 
 

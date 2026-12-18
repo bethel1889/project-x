@@ -3,12 +3,43 @@
   "status": "verified",
   "source_url": "https://int.bahn.de/en/booking-information/passenger-rights/legal-regulations",
   "fallback_deadline_months": 12,
-  "excluded_modes": ["U-Bahn", "tram", "bus", "taxi"],
+  "excluded_modes": [
+    "U-Bahn",
+    "tram",
+    "bus",
+    "taxi"
+  ],
   "season": {
-    "deutschlandticket": {"rule_id": "DE-SEASON-LOCAL", "class_2_cents": 150, "class_1_cents": 225},
-    "season_local": {"rule_id": "DE-SEASON-LOCAL", "class_2_cents": 150, "class_1_cents": 225},
-    "season_long": {"rule_id": "DE-SEASON-LONG", "class_2_cents": 500, "class_1_cents": 750},
-    "bahncard100": {"rule_id": "DE-SEASON-BC100", "class_2_cents": 1000, "class_1_cents": 1500}
+    "deutschlandticket": {
+      "rule_id": "DE-SEASON-LOCAL",
+      "class_2_cents": 150,
+      "class_1_cents": 225
+    },
+    "season_local": {
+      "rule_id": "DE-SEASON-LOCAL",
+      "class_2_cents": 150,
+      "class_1_cents": 225
+    },
+    "season_long": {
+      "rule_id": "DE-SEASON-LONG",
+      "class_2_cents": 500,
+      "class_1_cents": 750
+    },
+    "bahncard100": {
+      "rule_id": "DE-SEASON-BC100",
+      "class_2_cents": 1000,
+      "class_1_cents": 1500
+    }
   },
-  "yearly_cap_percent": 25
+  "yearly_cap_percent": 25,
+  "payout": {
+    "default": "bank_transfer",
+    "voucher": {
+      "available": true,
+      "valid_years": null,
+      "usable_on": "DB tickets, online or at DB ticket machines",
+      "status": "verified 2026-12-18; validity not stated by DB"
+    },
+    "source_url": "https://www.bahn.de/service/informationen-buchung/fahrgastrechte"
+  }
 }

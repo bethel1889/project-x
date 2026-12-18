@@ -27,6 +27,18 @@ class Store:
     def save_watches(self, watches: list[dict]) -> None:
         data = self._read()
         data["watches"] = watches
+        self._write(data)
+
+    def append(self, key: str, record: dict) -> None:
+        """Add a consent record (e.g. browser alerts). Never pass payment details here."""
+        data = self._read()
+        data.setdefault(key, []).append(record)
+        self._write(data)
+
+    def records(self, key: str) -> list[dict]:
+        return list(self._read().get(key, []))
+
+    def _write(self, data: dict) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temp = self.path.with_suffix(".tmp")
         temp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
