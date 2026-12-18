@@ -16,7 +16,9 @@ from adapters.registry import grok_mode
 from cases import Book, apply_seed, settle_shown_ticket
 from events import make_event, publish
 from instructions import GREETING, INSTRUCTIONS, KEYTERMS
+from store import Store
 from tools import make_tools
+from watcher import Clock, Watcher
 
 load_dotenv(".env.local")
 
@@ -74,6 +76,16 @@ async def entrypoint(ctx: JobContext):
             try:
                 raw = await _read_stream(reader)
                 message = json.loads(raw)
+                action = message.get("action")
+                if action == "inject":
+                    minutes = int(message.get("minutes", 74))
+                    log.info("demo inject %s min from %s", minutes, participant_identity)
+                    await watcher.inject_delay(minutes)
+                    return
+                if action == "arrive":
+                    log.info("demo skip to arrival from %s", participant_identity)
+                    await watcher.skip_to_arrival()
+                    return
                 seed = int(message["seed"])
                 log.info("demo seed %s from %s", seed, participant_identity)
                 steps = apply_seed(book, seed, now=datetime.now(timezone.utc))
@@ -134,12 +146,31 @@ async def entrypoint(ctx: JobContext):
     ctx.room.register_text_stream_handler("projectx.control", on_control)
     ctx.room.register_byte_stream_handler("projectx.snapshot", on_snapshot)
 
+    async def say(text: str) -> None:
+        await session.generate_reply(
+            instructions=f"Say this to the user, then stop. Do not call a tool: {text}"
+        )
+
+    async def emit(event: dict) -> None:
+        await publish(ctx.room, event)
+
+    watcher = Watcher(book, store=Store(), clock=Clock(), say=say, emit=emit)
+
     await ctx.connect()
     await session.start(
-        agent=Agent(instructions=INSTRUCTIONS, tools=make_tools(book)),
+        agent=Agent(instructions=INSTRUCTIONS, tools=make_tools(book, watcher)),
         room=ctx.room,
     )
     await session.generate_reply(instructions=GREETING)
+    resumed = await watcher.resume()
+    if resumed:
+        log.info("resumed %s watched trains", resumed)
+    loop = asyncio.create_task(watcher.run())
+
+    async def stop_watcher() -> None:
+        loop.cancel()
+
+    ctx.add_shutdown_callback(stop_watcher)
 
 
 if __name__ == "__main__":

@@ -14,6 +14,17 @@ type PxEvent = {
   status: string;
 };
 
+type WatchRow = {
+  ticket_id: string;
+  train?: string | null;
+  route: string;
+  departure: string;
+  expected_delay_minutes: number;
+  state: string;
+  consent: boolean;
+  done: boolean;
+};
+
 function euros(cents: unknown): string {
   const value = typeof cents === 'number' ? cents : 0;
   return new Intl.NumberFormat('de-AT', { style: 'currency', currency: 'EUR' }).format(value / 100);
@@ -50,13 +61,24 @@ export function ClaimPanels() {
     source_url?: string;
   } | null;
   const amount = typeof money?.data.amount_cents === 'number' ? money.data.amount_cents : null;
+  const likely = money?.label === 'Likely';
+  const watchEvent = [...events].reverse().find((event) => event.name === 'watches');
+  const watches = (watchEvent?.data.watches ?? []) as WatchRow[];
+  const logEvents = events.filter((event) => event.name !== 'watches');
 
   async function chooseSeed(seed: number) {
     setNote(`Asking Project X to read seed ${seed}.`);
     await room.localParticipant.sendText(JSON.stringify({ seed }), { topic: 'projectx.control' });
   }
 
-  async function grabFrame(media: MediaStreamTrack): Promise<HTMLVideoElement | ImageBitmap | null> {
+  async function sendControl(message: Record<string, unknown>, text: string) {
+    setNote(text);
+    await room.localParticipant.sendText(JSON.stringify(message), { topic: 'projectx.control' });
+  }
+
+  async function grabFrame(
+    media: MediaStreamTrack
+  ): Promise<HTMLVideoElement | ImageBitmap | null> {
     const Capture = (
       window as unknown as {
         ImageCapture?: new (track: MediaStreamTrack) => { grabFrame: () => Promise<ImageBitmap> };
@@ -115,13 +137,18 @@ export function ClaimPanels() {
     } else {
       frame.close();
     }
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, 'image/jpeg', 0.85)
+    );
     if (!blob) {
       setNote('Could not grab a frame. Hold the ticket steady and try again.');
       return;
     }
     const file = new File([blob], 'ticket.jpg', { type: 'image/jpeg' });
-    await room.localParticipant.sendFile(file, { topic: 'projectx.snapshot', mimeType: 'image/jpeg' });
+    await room.localParticipant.sendFile(file, {
+      topic: 'projectx.snapshot',
+      mimeType: 'image/jpeg',
+    });
     setNote('Photo sent. Project X is reading it.');
   }
 
@@ -146,11 +173,59 @@ export function ClaimPanels() {
           </button>
         ))}
       </div>
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() =>
+            void sendControl(
+              { action: 'inject', minutes: 74 },
+              'Demo: +74 minutes put on the watched train.'
+            )
+          }
+          className="border-border min-h-11 cursor-pointer rounded-md border px-3 py-2 text-sm"
+        >
+          Inject +74 min
+        </button>
+        <button
+          type="button"
+          onClick={() => void sendControl({ action: 'arrive' }, 'Demo: clock moved past arrival.')}
+          className="border-border min-h-11 cursor-pointer rounded-md border px-3 py-2 text-sm"
+        >
+          Skip to arrival
+        </button>
+      </div>
       {note ? <p className="text-sm">{note}</p> : null}
 
       <section>
-        <h2 className="text-lg font-semibold">Amount</h2>
-        <p className="text-[var(--money)] text-4xl font-semibold tabular-nums">
+        <h2 className="text-lg font-semibold">Watched trips</h2>
+        {watches.length === 0 ? (
+          <p className="text-muted-foreground text-sm">No trains watched yet.</p>
+        ) : (
+          <ul className="mt-2 flex flex-col gap-2">
+            {watches.map((watch) => (
+              <li key={watch.ticket_id} className="text-sm">
+                <span className="font-medium">
+                  {watch.train ?? 'Train'} {watch.route}
+                </span>
+                <span className="block">
+                  Leaves {watch.departure}.{' '}
+                  {watch.expected_delay_minutes > 0
+                    ? `Expected ${watch.expected_delay_minutes} min late.`
+                    : 'No delay reported.'}{' '}
+                  {watch.done ? `Arrived: ${watch.state.replace(/_/g, ' ')}.` : 'Watching.'}
+                  {watch.consent && !watch.done
+                    ? ' Your yes is stored; the claim waits for the actual arrival.'
+                    : ''}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section>
+        <h2 className="text-lg font-semibold">{likely ? 'Likely owed' : 'Amount'}</h2>
+        <p className="text-4xl font-semibold text-[var(--money)] tabular-nums">
           {amount === null ? '—' : euros(amount)}
         </p>
         {typeof money?.data.rule_id === 'string' ? (
@@ -168,7 +243,9 @@ export function ClaimPanels() {
         ) : (
           <p className="text-muted-foreground mt-2 text-sm">No decision yet.</p>
         )}
-        {typeof money?.data.reason === 'string' ? <p className="mt-2 text-sm">{money.data.reason}</p> : null}
+        {typeof money?.data.reason === 'string' ? (
+          <p className="mt-2 text-sm">{money.data.reason}</p>
+        ) : null}
       </section>
 
       <section>
@@ -201,13 +278,17 @@ export function ClaimPanels() {
       <section>
         <h2 className="text-lg font-semibold">Agent log</h2>
         <ol className="mt-2 flex flex-col gap-3">
-          {events.length === 0 ? <li className="text-muted-foreground text-sm">Waiting for a tool.</li> : null}
-          {events.map((event) => (
+          {logEvents.length === 0 ? (
+            <li className="text-muted-foreground text-sm">Waiting for a tool.</li>
+          ) : null}
+          {logEvents.map((event) => (
             <li key={event.id} className="text-sm">
               <span className="font-medium">{event.label}</span>
               {event.sponsor ? <span> powered by {event.sponsor}</span> : null}
               {event.status === 'failed' ? <span> failed</span> : null}
-              {typeof event.data.summary === 'string' ? <span className="block">{event.data.summary}</span> : null}
+              {typeof event.data.summary === 'string' ? (
+                <span className="block">{event.data.summary}</span>
+              ) : null}
             </li>
           ))}
         </ol>

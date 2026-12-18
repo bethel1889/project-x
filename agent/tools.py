@@ -56,7 +56,7 @@ async def _emit(
     await publish(job.room, event)
 
 
-def make_tools(book: Book):
+def make_tools(book: Book, watcher=None):
     @function_tool
     async def read_ticket(context: RunContext) -> str:
         """Read the latest ticket photo or the selected demo seed.
@@ -190,8 +190,27 @@ def make_tools(book: Book):
             transcript: the user's words, kept with the consent record.
         """
         del context
-        payload = store_consent(book, granted=granted, transcript=transcript, now=_now())
+        now = watcher.clock.now() if watcher is not None else _now()
+        payload = store_consent(book, granted=granted, transcript=transcript, now=now)
+        if watcher is not None and payload.get("state") == "watching":
+            watcher.save()
+            await watcher.publish_watches()
         await _emit("record_consent", "Consent", payload)
+        return _public(payload)
+
+    @function_tool
+    async def watch_train(context: RunContext) -> str:
+        """Watch the confirmed train that has not left yet, and speak up if it runs late.
+
+        Call this when the user agrees to have the train watched, after identify_journey
+        says it has not left. Read back only the summary.
+        """
+        del context
+        if watcher is None or book.active is None:
+            payload = {"ok": False, "summary": "I need a confirmed future train before I can watch it."}
+        else:
+            payload = await watcher.watch(book.active)
+        await _emit("watch_train", "Watching", payload)
         return _public(payload)
 
     @function_tool
@@ -224,4 +243,5 @@ def make_tools(book: Book):
         record_consent,
         prepare_claim,
         list_money,
+        watch_train,
     ]

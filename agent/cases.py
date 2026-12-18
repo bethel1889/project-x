@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -11,6 +12,7 @@ from adapters.registry import load_cause, load_delay, load_seed
 from domain.consent import Consent
 from domain.journey import Journey
 from domain.ticket import Ticket
+from engine.compensation import check_claim
 from engine.deadlines import claim_deadline, evidence_deadline
 from engine.facts import Decision, TicketFacts
 
@@ -256,12 +258,39 @@ def _spoken(decision: Decision) -> str:
     return decision.reason
 
 
+def expected_decision(case: Case, *, now: datetime) -> Decision | None:
+    """Engine preview for a watched train: the delay is expected, not confirmed."""
+    if case.journey is None or case.delay is None:
+        return None
+    return check_claim(replace(_facts(case, now), delay_confirmed=False))
+
+
+def _awaiting_arrival(case: Case, now: datetime) -> bool:
+    if case.ticket.state != "watching":
+        return False
+    preview = expected_decision(case, now=now)
+    return preview is not None and preview.amount_cents > 0
+
+
 def record_consent(book: Book, *, granted: bool, transcript: str, now: datetime) -> dict:
     case = book.active
-    if case is None or case.decision is None or case.ticket.state != "claimable":
+    early = case is not None and _awaiting_arrival(case, now)
+    if case is None or (not early and (case.decision is None or case.ticket.state != "claimable")):
         return {"ok": False, "summary": "There is no payable claim to approve yet."}
     if not granted:
         return {"ok": True, "summary": "All right, I will not prepare it."}
+    if early:
+        case.consent = Consent(
+            ticket_id=case.ticket.ticket_id,
+            transcript=transcript.strip(),
+            consented_at=now,
+            granted=True,
+        )
+        return {
+            "ok": True,
+            "state": "watching",
+            "summary": "Noted. I will prepare it once the actual arrival is confirmed.",
+        }
     case.consent = Consent(
         ticket_id=case.ticket.ticket_id,
         transcript=transcript.strip(),
