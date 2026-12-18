@@ -40,8 +40,12 @@ export async function POST(req: Request) {
       throw new Error('LIVEKIT_API_SECRET is not defined');
     }
 
-    // Parse room config from request body.
-    const body = await req.json();
+    // An empty body is a valid token request. Some clients post no JSON.
+    let body: { room_config?: Record<string, unknown> } = {};
+    const raw = await req.text();
+    if (raw.trim()) {
+      body = JSON.parse(raw);
+    }
     const roomConfig = body?.room_config
       ? RoomConfiguration.fromJson(body.room_config, { ignoreUnknownFields: true })
       : new RoomConfiguration();

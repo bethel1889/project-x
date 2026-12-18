@@ -1,0 +1,16 @@
+{
+  "seed": 7,
+  "operator": "oebb",
+  "origin": "Wien Hbf",
+  "destination": "München Hbf",
+  "categories": [
+    "RJ"
+  ],
+  "train_number": "RJ 63",
+  "fare_cents": 5900,
+  "ticket_kind": "single",
+  "travel_class": 2,
+  "departure_at": "2026-12-18T20:30:00+01:00",
+  "scheduled_arrival_at": "2026-12-19T00:48:00+01:00",
+  "refunded": false
+}

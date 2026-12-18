@@ -1,0 +1,16 @@
+{
+  "seed": 2,
+  "operator": "db",
+  "origin": "Berlin Hbf",
+  "destination": "München Hbf",
+  "categories": [
+    "ICE"
+  ],
+  "train_number": "ICE 703",
+  "fare_cents": 8990,
+  "ticket_kind": "single",
+  "travel_class": 2,
+  "departure_at": "2026-12-17T07:40:00+01:00",
+  "scheduled_arrival_at": "2026-12-17T11:50:00+01:00",
+  "refunded": false
+}

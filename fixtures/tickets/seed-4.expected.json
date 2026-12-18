@@ -1,0 +1,16 @@
+{
+  "seed": 4,
+  "operator": "oebb",
+  "origin": "Wien Hbf",
+  "destination": "Tulln",
+  "categories": [
+    "REX"
+  ],
+  "train_number": "REX 1",
+  "fare_cents": 840,
+  "ticket_kind": "single",
+  "travel_class": 2,
+  "departure_at": "2026-12-17T16:02:00+01:00",
+  "scheduled_arrival_at": "2026-12-17T16:40:00+01:00",
+  "refunded": false
+}

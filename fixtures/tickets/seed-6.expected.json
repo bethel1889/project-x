@@ -1,0 +1,16 @@
+{
+  "seed": 6,
+  "operator": "db",
+  "origin": "Berlin Hbf",
+  "destination": "Potsdam",
+  "categories": [
+    "S"
+  ],
+  "train_number": "S7",
+  "fare_cents": null,
+  "ticket_kind": "deutschlandticket",
+  "travel_class": 2,
+  "departure_at": "2026-12-17T08:20:00+01:00",
+  "scheduled_arrival_at": "2026-12-17T08:55:00+01:00",
+  "refunded": false
+}

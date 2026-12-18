@@ -1,0 +1,16 @@
+{
+  "seed": 5,
+  "operator": "db",
+  "origin": "München Hbf",
+  "destination": "Salzburg",
+  "categories": [
+    "IC"
+  ],
+  "train_number": "IC 128",
+  "fare_cents": 3990,
+  "ticket_kind": "single",
+  "travel_class": 2,
+  "departure_at": "2026-12-17T13:15:00+01:00",
+  "scheduled_arrival_at": "2026-12-17T14:45:00+01:00",
+  "refunded": false
+}

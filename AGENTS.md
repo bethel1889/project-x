@@ -164,6 +164,7 @@ parse it, ask the user for the actual delay + evidence if unknown (`source: "use
 - `cd agent && uv run pytest`
 
 ## Status
+- M2 done: the voice tools and the side panels are in. Seed 1 shows €14.75 from the rules engine, with "Replay of real data, captured 12:00" and the rule link. A spoken yes is required before the claim pack. Grok's real ticket reader calls the xAI responses API; Apify and Olostep are selected in env but not connected yet, so delay and cause stay on replay and mock and the screen says so. 26 tests pass. The app is on http://localhost:3001 because port 3000 is already in use. Mazed allows 5 concurrent sessions on this key.
 - M1 done: the rules engine decides eligibility and the euro amount in code. pytest covers 59/60/119/120 minutes, exactly €4, a fare under €4, a blank price, a refunded trip, weather versus a staff strike, and an ÖBB regional ticket. 17 tests pass offline.
 - M0 done: Mazed hello-world is live. Worker name `project-x` registers on LiveKit Cloud. The web app starts the camera with the call, greets with the AI disclosure, and `ping_project_x` runs when the user says hello. `uv run pytest` passes. Port 3000 was already taken, so the app came up on http://localhost:3001.
 - `python agent.py dev` still works on livekit-agents 1.9; the CLI warns that dev mode is deprecated.

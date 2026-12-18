@@ -4,6 +4,7 @@ import { useTheme } from 'next-themes';
 import { AnimatePresence, motion } from 'motion/react';
 import { useAgent, useSessionContext } from '@livekit/components-react';
 import { AgentSessionView_01 } from '@/components/agents-ui/blocks/agent-session-view-01';
+import { ClaimPanels } from '@/components/app/claim-panels';
 import { WelcomeView } from '@/components/app/welcome-view';
 
 const MotionWelcomeView = motion.create(WelcomeView);
@@ -58,23 +59,28 @@ export function ViewController({ isVideoInputSupported }: ViewControllerProps) {
       )}
       {/* Session view */}
       {isConnected && (
-        <MotionSessionView
+        <motion.div
           key="session-view"
           {...VIEW_MOTION_PROPS}
-          preConnectMessage={
-            agent.isConnected ? 'Agent is listening, ask it a question' : 'Waiting for agent'
-          }
-          controls={{
-            leave: true,
-            microphone: true,
-            chat: true,
-            camera: isVideoInputSupported,
-            screenShare: isVideoInputSupported,
-          }}
-          isPreConnectBufferEnabled={true}
-          themeMode={resolvedTheme === 'dark' ? 'dark' : 'light'}
-          className="fixed inset-0"
-        />
+          className="grid h-svh grid-rows-[minmax(0,1fr)_minmax(14rem,42vh)] lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-1"
+        >
+          <MotionSessionView
+            preConnectMessage={
+              agent.isConnected ? 'Agent is listening, ask it a question' : 'Waiting for agent'
+            }
+            controls={{
+              leave: true,
+              microphone: true,
+              chat: true,
+              camera: isVideoInputSupported,
+              screenShare: isVideoInputSupported,
+            }}
+            isPreConnectBufferEnabled={true}
+            themeMode={resolvedTheme === 'dark' ? 'dark' : 'light'}
+            className="min-h-0"
+          />
+          <ClaimPanels />
+        </motion.div>
       )}
     </AnimatePresence>
   );

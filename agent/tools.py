@@ -1,0 +1,201 @@
+"""Thin tools. Percept-1 only speaks the summary these return."""
+
+from __future__ import annotations
+
+import json
+import logging
+from datetime import datetime, timezone
+
+from livekit.agents import RunContext, function_tool, get_job_context
+
+from adapters.grok_real import read_ticket_image
+from adapters.registry import grok_mode
+from cases import (
+    Book,
+    assess,
+    attach_cause,
+    attach_delay,
+    identify_journey,
+    list_money,
+    open_ticket,
+    prepare_claim,
+    record_consent,
+    seed_cause,
+    seed_delay,
+    seed_fields,
+)
+from events import make_event, publish
+
+log = logging.getLogger("projectx.tools")
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _public(payload: dict) -> str:
+    keep = ("ok", "summary", "amount_cents", "eligible", "state", "rule_id", "source")
+    return json.dumps({key: payload[key] for key in keep if key in payload})
+
+
+async def _emit(
+    name: str,
+    label: str,
+    payload: dict,
+    *,
+    sponsor: str | None = None,
+    kind: str = "tool",
+    status: str = "done",
+) -> None:
+    event = make_event(
+        type=kind, name=name, label=label, data=payload, sponsor=sponsor, status=status
+    )
+    job = get_job_context()
+    await publish(job.room, event)
+
+
+def make_tools(book: Book):
+    @function_tool
+    async def read_ticket(context: RunContext) -> str:
+        """Read the latest ticket photo or the selected demo seed.
+
+        Call this when the user holds up a ticket, snaps one, or a demo seed is chosen.
+        Ask them to confirm the fields. Read back only the summary.
+        """
+        del context
+        mode = grok_mode()
+        reader = "seed"
+        sponsor = None
+        note = ""
+        try:
+            if mode == "real" and book.snapshot:
+                fields = read_ticket_image(book.snapshot)
+                reader = "grok"
+                sponsor = "Grok"
+            elif book.seed is not None:
+                fields = seed_fields(book.seed)
+                if mode == "real":
+                    note = "No photo arrived, so this is the selected demo seed. "
+            else:
+                payload = {
+                    "ok": False,
+                    "summary": "I need a ticket photo, or a demo seed from the screen.",
+                }
+                await _emit("read_ticket", "No ticket yet", payload, status="failed")
+                return _public(payload)
+        except Exception as exc:
+            log.warning("read_ticket failed: %s", exc)
+            if book.seed is None:
+                payload = {"ok": False, "summary": f"I could not read that photo. {exc}"}
+                await _emit("read_ticket", "Ticket read failed", payload, sponsor="Grok", status="failed")
+                return _public(payload)
+            fields = seed_fields(book.seed)
+            note = f"The photo read failed, so this is demo seed {book.seed}. "
+        payload = open_ticket(book, fields, now=_now(), reader=reader)
+        payload["summary"] = note + payload["summary"]
+        label = "powered by Grok" if sponsor else f"Demo seed {fields.get('seed', '')}".strip()
+        await _emit("read_ticket", label, payload, sponsor=sponsor)
+        return _public(payload)
+
+    @function_tool
+    async def identify_journey(context: RunContext) -> str:
+        """Confirm the ticket the user just accepted and name the journey.
+
+        Call this only after the user confirms the fields from read_ticket.
+        """
+        del context
+        payload = identify_journey(book, now=_now())
+        await _emit("identify_journey", "Journey", payload)
+        return _public(payload)
+
+    @function_tool
+    async def get_delay(context: RunContext) -> str:
+        """Look up the arrival delay for the confirmed ticket.
+
+        Say the summary, including whether the figure is live or a replay.
+        """
+        del context
+        if book.seed is None:
+            payload = {"ok": False, "summary": "I can only replay a delay for a demo seed right now."}
+        else:
+            payload = attach_delay(book, seed_delay(book.seed))
+        label = payload.get("label") or "Delay"
+        await _emit("get_delay", label, payload, sponsor=None)
+        return _public(payload)
+
+    @function_tool
+    async def get_delay_cause(context: RunContext) -> str:
+        """Fetch the disruption notice and classify the cause.
+
+        Call this after get_delay and before check_claim.
+        """
+        del context
+        if book.seed is None:
+            payload = {"ok": False, "summary": "I have no disruption notice for this ticket."}
+        else:
+            payload = attach_cause(book, seed_cause(book.seed))
+        await _emit("get_delay_cause", payload.get("summary", "Cause"), payload)
+        return _public(payload)
+
+    @function_tool
+    async def check_claim(context: RunContext) -> str:
+        """Ask the rules engine if compensation is owed, and how many cents.
+
+        Never calculate the amount yourself. Say the summary, euro amount first when one is owed.
+        """
+        del context
+        payload = assess(book, now=_now())
+        await _emit("check_claim", payload.get("rule_id") or "Rules engine", payload, kind="decision")
+        if payload.get("amount_cents") is not None:
+            await _emit(
+                "check_claim",
+                "Amount",
+                payload,
+                kind="money",
+            )
+        return _public(payload)
+
+    @function_tool
+    async def record_consent(context: RunContext, granted: bool, transcript: str) -> str:
+        """Store a spoken yes or no for preparing the claim.
+
+        Args:
+            granted: true only when the user clearly agrees.
+            transcript: the user's words, kept with the consent record.
+        """
+        del context
+        payload = record_consent(book, granted=granted, transcript=transcript, now=_now())
+        await _emit("record_consent", "Consent", payload)
+        return _public(payload)
+
+    @function_tool
+    async def prepare_claim(context: RunContext) -> str:
+        """Build the on-screen claim pack. Refuses without a spoken yes.
+
+        Tell the user the amount is on screen and that they send it themselves.
+        Do not say it was sent. Do not read out names, addresses or payment details.
+        """
+        del context
+        payload = prepare_claim(book, now=_now())
+        await _emit("prepare_claim", "Claim pack", payload, kind="claim")
+        spoken = {key: payload[key] for key in ("ok", "summary", "state") if key in payload}
+        return json.dumps(spoken)
+
+    @function_tool
+    async def list_money(context: RunContext) -> str:
+        """Total the amounts the rules engine has already decided in this call."""
+        del context
+        payload = list_money(book)
+        await _emit("list_money", "Money", payload, kind="money")
+        return _public(payload)
+
+    return [
+        read_ticket,
+        identify_journey,
+        get_delay,
+        get_delay_cause,
+        check_claim,
+        record_consent,
+        prepare_claim,
+        list_money,
+    ]

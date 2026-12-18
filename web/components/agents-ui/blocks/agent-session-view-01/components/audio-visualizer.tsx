@@ -91,8 +91,10 @@ export function AudioVisualizer({
   type,
   config,
   className,
+  isChatOpen: _isChatOpen,
   ...props
 }: AudioVisualizerProps) {
+  void _isChatOpen;
   const { state, audioTrack } = useVoiceAssistant();
 
   // `state`/`audioTrack` always reflect the live agent session; any same-named field on

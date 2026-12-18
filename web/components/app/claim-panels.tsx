@@ -1,0 +1,179 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { Track } from 'livekit-client';
+import { useRoomContext } from '@livekit/components-react';
+
+type PxEvent = {
+  id: string;
+  type: string;
+  name: string;
+  sponsor?: string | null;
+  label: string;
+  data: Record<string, unknown>;
+  status: string;
+};
+
+function euros(cents: unknown): string {
+  const value = typeof cents === 'number' ? cents : 0;
+  return new Intl.NumberFormat('de-AT', { style: 'currency', currency: 'EUR' }).format(value / 100);
+}
+
+export function ClaimPanels() {
+  const room = useRoomContext();
+  const [events, setEvents] = useState<PxEvent[]>([]);
+  const [note, setNote] = useState('');
+  const [paymentNote, setPaymentNote] = useState('');
+
+  useEffect(() => {
+    const onEvent = async (reader: { readAll: () => Promise<string> }) => {
+      const event = JSON.parse(await reader.readAll()) as PxEvent;
+      setEvents((current) => [...current, event]);
+    };
+    room.registerTextStreamHandler('projectx.events', onEvent);
+    return () => {
+      room.unregisterTextStreamHandler('projectx.events');
+    };
+  }, [room]);
+
+  const money = [...events].reverse().find((event) => event.type === 'money');
+  const claim = [...events].reverse().find((event) => event.type === 'claim');
+  const pack = (claim?.data.pack ?? null) as {
+    copy?: string;
+    link?: string;
+    deadline?: string;
+    evidence_deadline?: string | null;
+    amount_cents?: number;
+    rule_id?: string;
+    source_url?: string;
+  } | null;
+  const amount = typeof money?.data.amount_cents === 'number' ? money.data.amount_cents : null;
+
+  async function chooseSeed(seed: number) {
+    setNote(`Asking Project X to read seed ${seed}.`);
+    await room.localParticipant.sendText(JSON.stringify({ seed }), { topic: 'projectx.control' });
+  }
+
+  async function snapTicket() {
+    const publication = room.localParticipant.getTrackPublication(Track.Source.Camera);
+    const media = publication?.track?.mediaStreamTrack;
+    if (!media) {
+      setNote('Turn the camera on, then snap the ticket.');
+      return;
+    }
+    const video = document.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
+    video.srcObject = new MediaStream([media]);
+    await video.play();
+    if (!video.videoWidth) {
+      await new Promise((resolve) => {
+        video.onloadeddata = () => resolve(null);
+      });
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth || 640;
+    canvas.height = video.videoHeight || 480;
+    canvas.getContext('2d')?.drawImage(video, 0, 0);
+    video.pause();
+    video.srcObject = null;
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+    if (!blob) {
+      setNote('Could not grab a frame. Hold the ticket steady and try again.');
+      return;
+    }
+    const file = new File([blob], 'ticket.jpg', { type: 'image/jpeg' });
+    await room.localParticipant.sendFile(file, { topic: 'projectx.snapshot', mimeType: 'image/jpeg' });
+    setNote('Photo sent. Project X is reading it.');
+  }
+
+  return (
+    <aside className="bg-background flex h-full min-h-0 flex-col gap-4 overflow-y-auto border-t p-4 lg:border-t-0 lg:border-l">
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => void snapTicket()}
+          className="bg-foreground text-background min-h-11 cursor-pointer rounded-md px-3 py-2 text-sm"
+        >
+          Snap ticket
+        </button>
+        {[1, 2, 3, 4, 5, 6, 7].map((seed) => (
+          <button
+            key={seed}
+            type="button"
+            onClick={() => void chooseSeed(seed)}
+            className="border-border min-h-11 min-w-11 cursor-pointer rounded-md border px-2 py-2 text-sm"
+          >
+            Seed {seed}
+          </button>
+        ))}
+      </div>
+      {note ? <p className="text-sm">{note}</p> : null}
+
+      <section>
+        <h2 className="text-lg font-semibold">Amount</h2>
+        <p className="text-[var(--money)] text-4xl font-semibold tabular-nums">
+          {amount === null ? '—' : euros(amount)}
+        </p>
+        {typeof money?.data.rule_id === 'string' ? (
+          <p className="mt-2 text-sm">
+            {money.data.rule_id}
+            {typeof money.data.source_url === 'string' ? (
+              <>
+                {' '}
+                <a className="underline" href={money.data.source_url}>
+                  source
+                </a>
+              </>
+            ) : null}
+          </p>
+        ) : (
+          <p className="text-muted-foreground mt-2 text-sm">No decision yet.</p>
+        )}
+        {typeof money?.data.reason === 'string' ? <p className="mt-2 text-sm">{money.data.reason}</p> : null}
+      </section>
+
+      <section>
+        <h2 className="text-lg font-semibold">Claim pack</h2>
+        {pack?.copy ? (
+          <>
+            <pre className="mt-2 text-sm whitespace-pre-wrap">{pack.copy}</pre>
+            {pack.link ? (
+              <a className="mt-2 inline-block underline" href={pack.link}>
+                Open the operator form
+              </a>
+            ) : null}
+            <label className="mt-3 block text-sm" htmlFor="payment-note">
+              Payment details, typed here only
+            </label>
+            <textarea
+              id="payment-note"
+              value={paymentNote}
+              onChange={(event) => setPaymentNote(event.target.value)}
+              className="border-border mt-1 min-h-16 w-full rounded-md border p-2 text-sm"
+              autoComplete="off"
+              placeholder="Stays in this browser. Not sent or saved."
+            />
+          </>
+        ) : (
+          <p className="text-muted-foreground text-sm">Prepared after a spoken yes.</p>
+        )}
+      </section>
+
+      <section>
+        <h2 className="text-lg font-semibold">Agent log</h2>
+        <ol className="mt-2 flex flex-col gap-3">
+          {events.length === 0 ? <li className="text-muted-foreground text-sm">Waiting for a tool.</li> : null}
+          {events.map((event) => (
+            <li key={event.id} className="text-sm">
+              <span className="font-medium">{event.label}</span>
+              {event.sponsor ? <span> powered by {event.sponsor}</span> : null}
+              {event.status === 'failed' ? <span> failed</span> : null}
+              {typeof event.data.summary === 'string' ? <span className="block">{event.data.summary}</span> : null}
+            </li>
+          ))}
+        </ol>
+      </section>
+    </aside>
+  );
+}

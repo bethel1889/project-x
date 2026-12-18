@@ -1,0 +1,16 @@
+{
+  "seed": 3,
+  "operator": "db",
+  "origin": "Hamburg Hbf",
+  "destination": "Berlin Hbf",
+  "categories": [
+    "ICE"
+  ],
+  "train_number": "ICE 804",
+  "fare_cents": 4500,
+  "ticket_kind": "single",
+  "travel_class": 2,
+  "departure_at": "2026-12-17T09:00:00+01:00",
+  "scheduled_arrival_at": "2026-12-17T11:10:00+01:00",
+  "refunded": false
+}
