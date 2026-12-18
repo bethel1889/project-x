@@ -61,9 +61,15 @@ start both processes, open the call.
 
 1. **Hook (0:00).** "Raise your hand if a train made you late this year. You were probably owed money and
    never claimed it."
-2. **It speaks up (0:30).** Press "Inject +74 min". Project X says about €14.75 is likely owed on the watched
-   RJ 63 and asks whether to prepare the claim. Say "yes". Press "Skip to arrival": the arrival is re-checked,
-   the rules engine decides, and the claim pack appears and is announced.
+2. **It speaks up (0:30).** Say "watch my trip" (or press "Track my trip"), press "Seed 7" (RJX 166, 18:30) and
+   say "yes" to watching it. Press "Allow alerts". Open http://localhost:3000/control in a second tab and stay
+   there. Press "Inject +74 min": the agent log shows a provisional claim (€14.75, "final after arrival") and the
+   next best connection in parallel, and a browser notification appears ("Project X: your train is delayed").
+   Click it: the call tab comes back, the voice view pulses once and Project X explains the delay and the faster
+   ICE (sample data) and asks: switch, stay on and claim, or refund instead? Say "stay on and claim". Press "Skip
+   to arrival": the arrival is re-checked and the claim pack is announced. Say "voucher": the pack now asks for
+   an ÖBB voucher (valid 10 years). Nothing is ever booked or sent.
+   Keyboard shortcuts in the call tab: Alt+Shift+I injects, Alt+Shift+A skips to arrival.
 3. **Show a ticket (1:15).** Hold the printed seed 1 ticket to the camera and press "Snap ticket". Grok reads
    it, the delay is shown as demo data, and Project X says "€14.75 is owed". Then the ÖBB REX ticket (seed 4):
    "nothing owed", with the reason: a regional single ticket needs a long-distance train.
@@ -88,7 +94,7 @@ after changing a seed or adding a real ticket in `fixtures/real/`. A test fails 
 | 4 (demo data) | REX 1, Wien Hbf → Tulln | €8.40 | 70 | nothing | ineligible (AT-REGIONAL) |
 | 5 (demo data) | IC 128, München Hbf → Salzburg | €39.90 | 95 | nothing | ineligible (EU-2021-782-FORCE-MAJEURE) |
 | 6 (demo data) | S7, Berlin Hbf → Potsdam | deutschlandticket | 65 | €1.50 | below minimum batched (DE-SEASON-LOCAL) |
-| 7 (demo data) | RJ 63, Wien Hbf → München Hbf | €59.00 | 74 | €14.75 | Watched; with the demo +74 min it speaks up, then ready at arrival (EU-2021-782-25) |
+| 7 (demo data) | RJX 166, Wien Hbf → München Hbf | €59.00 | 74 | €14.75 | Watched; with the demo +74 min it speaks up, then ready at arrival (EU-2021-782-25) |
 <!-- seeds:end -->
 
 ## Layout

@@ -46,6 +46,24 @@ Each sponsor sits behind an env switch with a mock that stays selectable. Switch
   realtime arrival, even for trains running at the time. Project X then says DB has no live data and asks
   for the minutes. Demo seeds are not in DB's timetable, so they keep their demo data.
 
+## Apify: next best connection (`find_alternatives`)
+
+- **Interface:** `adapters/alternatives.py`.
+  - `start(ticket_id, fields, now)` starts the journey search when the delay alert fires.
+  - `find(ticket_id, fields, delay_minutes, now, wait_seconds) -> dict` returns at most 2 options that arrive
+    before staying on, ranked by arrival time and then fewer changes, plus `stay_on`. Each option carries
+    `coverage` ("Likely covered… / May need staff approval", both marked unverified) and `source_label`.
+  - If the search is still running it returns `status: "searching"`; if it fails it says so and offers
+    "stay on" only. It never invents a connection.
+- **Actor:** the same DB journey search (origin, destination, date, time). We don't know where the train is,
+  so the search starts at the ticket's departure station; this is noted as unverified.
+- **Mock:** `fixtures/alternatives/seed-N.json`, `"synthetic": true`, shown as "Sample data, captured HH:MM".
+  Demo seeds always use it, because they are not real trains.
+- **Timing:** the watcher runs this in parallel with the provisional claim and alerts with whatever is ready
+  after 35 s.
+- **Tests:** `tests/test_acceptance.py` (switch to a faster train means nothing is owed).
+- **UI:** the agent log, plus the alert card with Switch, Stay on and Refund instead buttons.
+
 ## Olostep: disruption cause
 
 - **Intended interface:** fetch an operator disruption notice for the trip (`POST /v1/scrapes`), then have
