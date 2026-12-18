@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -98,9 +99,25 @@ def identify_journey(book: Book, *, now: datetime) -> dict:
     case = book.active
     if case is None:
         return {"ok": False, "summary": "I do not have a ticket yet. Hold it up, or pick a demo seed."}
+    if case.journey is not None and case.ticket.state not in {"scheduled", "watching"}:
+        return {
+            "ok": True,
+            "ticket_id": case.ticket.ticket_id,
+            "state": case.ticket.state,
+            "summary": (
+                f"Confirmed: {case.journey.origin} to {case.journey.destination}. "
+                "I will check the delay next."
+            ),
+        }
     fields = case.fields
-    departure = _parse(fields["departure_at"])
-    arrival = _parse(fields["scheduled_arrival_at"])
+    try:
+        departure = _parse(fields["departure_at"])
+        arrival = _parse(fields["scheduled_arrival_at"])
+    except (KeyError, TypeError, ValueError):
+        return {
+            "ok": False,
+            "summary": "I could not see the departure or arrival time. Hold the ticket steady, or pick a demo seed.",
+        }
     journey = Journey(
         operator=fields["operator"],
         origin=fields["origin"],
@@ -111,7 +128,8 @@ def identify_journey(book: Book, *, now: datetime) -> dict:
     )
     case.journey = journey
     if departure > now:
-        case.ticket.watch()
+        if case.ticket.state == "scheduled":
+            case.ticket.watch()
         when = departure.astimezone(VIENNA).strftime("%H:%M")
         return {
             "ok": True,
@@ -119,7 +137,8 @@ def identify_journey(book: Book, *, now: datetime) -> dict:
             "state": case.ticket.state,
             "summary": f"This {journey.origin} to {journey.destination} train leaves at {when}. Shall I watch it?",
         }
-    case.ticket.arrive()
+    if case.ticket.state in {"scheduled", "watching"}:
+        case.ticket.arrive()
     return {
         "ok": True,
         "ticket_id": case.ticket.ticket_id,
@@ -137,7 +156,16 @@ def attach_delay(book: Book, delay: dict) -> dict:
         return {"ok": False, "summary": "Confirm the ticket before I check the delay."}
     case.delay = delay
     captured = _parse(delay["captured_at"])
-    label = f"Replay of real data, captured {vienna_label(captured)}"
+    source = delay.get("source", "replayed")
+    clock = vienna_label(captured)
+    if source == "user_evidence":
+        label = f"From you, captured {clock}"
+    elif source == "live":
+        label = f"Live, captured {clock}"
+    elif source == "stale":
+        label = f"Stale, captured {clock}"
+    else:
+        label = f"Replay of real data, captured {clock}"
     minutes = int(delay["delay_minutes"])
     summary = f"The recorded delay is {minutes} minutes. {label}."
     if delay.get("unwired"):
@@ -198,9 +226,14 @@ def assess(book: Book, *, now: datetime) -> dict:
             "state": "watching",
             "summary": "This train has not arrived, so there is no claim yet.",
         }
+    if case.decision is not None and case.ticket.state != "arrived":
+        return _decision_payload(case.decision, case.ticket.state)
     decision = case.ticket.assess(_facts(case, now))
     case.decision = decision
-    spoken = _spoken(decision)
+    return _decision_payload(decision, decision.state)
+
+
+def _decision_payload(decision: Decision, state: str) -> dict:
     return {
         "ok": True,
         "eligible": decision.eligible,
@@ -208,8 +241,8 @@ def assess(book: Book, *, now: datetime) -> dict:
         "rule_id": decision.rule_id,
         "reason": decision.reason,
         "source_url": decision.source_url,
-        "state": decision.state,
-        "summary": spoken,
+        "state": state,
+        "summary": _spoken(decision),
     }
 
 
@@ -314,6 +347,89 @@ def list_money(book: Book) -> dict:
         "rows": rows,
         "summary": f"{euros(total)} is the total ready or owed across these tickets.",
     }
+
+
+def _norm(value: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", value.lower())
+
+
+def _place(value: str) -> str:
+    return _norm(value.replace("Hauptbahnhof", "Hbf").replace("hauptbahnhof", "hbf"))
+
+
+def match_seed(fields: dict) -> int | None:
+    """Match a read ticket to a demo seed by train number, then by route."""
+    train = _norm(str(fields.get("train_number") or ""))
+    origin = _place(str(fields.get("origin") or ""))
+    destination = _place(str(fields.get("destination") or ""))
+    operator = str(fields.get("operator") or "").lower()
+    by_route: int | None = None
+    for number in range(1, 8):
+        seed = load_seed(number)
+        if operator and seed.get("operator") != operator:
+            continue
+        if train and _norm(str(seed.get("train_number") or "")) == train:
+            return number
+        same_route = (
+            origin
+            and destination
+            and _place(str(seed.get("origin") or "")) == origin
+            and _place(str(seed.get("destination") or "")) == destination
+        )
+        if same_route:
+            by_route = number
+    return by_route
+
+
+def _fill_from_seed(fields: dict, seed: dict) -> dict:
+    merged = dict(fields)
+    for key, value in seed.items():
+        if key == "seed":
+            continue
+        current = merged.get(key)
+        if current is None or current == "" or current == []:
+            merged[key] = value
+    return merged
+
+
+def record_stated_delay(book: Book, minutes: int, *, now: datetime) -> dict:
+    if minutes < 0 or minutes > 24 * 60:
+        return {"ok": False, "summary": "Tell me the arrival delay in minutes, up to one day."}
+    return attach_delay(
+        book,
+        {
+            "delay_minutes": minutes,
+            "source": "user_evidence",
+            "captured_at": now.isoformat(),
+        },
+    )
+
+
+def remember_seed(book: Book, fields: dict) -> dict:
+    matched = match_seed(fields)
+    if matched is None:
+        return fields
+    book.seed = matched
+    return _fill_from_seed(fields, seed_fields(matched))
+
+
+def settle_shown_ticket(book: Book, fields: dict, *, now: datetime, reader: str) -> list[tuple[str, dict]]:
+    """Read fields, attach a matched replay delay, and let the rules engine decide."""
+    matched = match_seed(fields)
+    if matched is None:
+        book.seed = None
+    fields = remember_seed(book, fields)
+    steps: list[tuple[str, dict]] = [
+        ("read_ticket", open_ticket(book, fields, now=now, reader=reader))
+    ]
+    identified = identify_journey(book, now=now)
+    steps.append(("identify_journey", identified))
+    if not identified.get("ok") or identified.get("state") == "watching" or matched is None:
+        return steps
+    steps.append(("get_delay", attach_delay(book, seed_delay(matched))))
+    steps.append(("get_delay_cause", attach_cause(book, seed_cause(matched))))
+    steps.append(("check_claim", assess(book, now=now)))
+    return steps
 
 
 def apply_seed(book: Book, number: int, *, now: datetime) -> list[tuple[str, dict]]:

@@ -36,7 +36,9 @@ export function ClaimPanels() {
     };
   }, [room]);
 
-  const money = [...events].reverse().find((event) => event.type === 'money');
+  const money = [...events]
+    .reverse()
+    .find((event) => event.type === 'money' && typeof event.data.amount_cents === 'number');
   const claim = [...events].reverse().find((event) => event.type === 'claim');
   const pack = (claim?.data.pack ?? null) as {
     copy?: string;
@@ -54,6 +56,41 @@ export function ClaimPanels() {
     await room.localParticipant.sendText(JSON.stringify({ seed }), { topic: 'projectx.control' });
   }
 
+  async function grabFrame(media: MediaStreamTrack): Promise<HTMLVideoElement | ImageBitmap | null> {
+    const Capture = (
+      window as unknown as {
+        ImageCapture?: new (track: MediaStreamTrack) => { grabFrame: () => Promise<ImageBitmap> };
+      }
+    ).ImageCapture;
+    if (Capture) {
+      try {
+        return await new Capture(media).grabFrame();
+      } catch {
+        // Fall through to a video element when the camera rejects a still grab.
+      }
+    }
+    const video = document.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
+    video.srcObject = new MediaStream([media]);
+    await video.play();
+    if (video.readyState < 2) {
+      await new Promise((resolve) => {
+        const timer = window.setTimeout(resolve, 700);
+        video.onloadeddata = () => {
+          window.clearTimeout(timer);
+          resolve(null);
+        };
+      });
+    }
+    if (!video.videoWidth) {
+      video.pause();
+      video.srcObject = null;
+      return null;
+    }
+    return video;
+  }
+
   async function snapTicket() {
     const publication = room.localParticipant.getTrackPublication(Track.Source.Camera);
     const media = publication?.track?.mediaStreamTrack;
@@ -61,22 +98,23 @@ export function ClaimPanels() {
       setNote('Turn the camera on, then snap the ticket.');
       return;
     }
-    const video = document.createElement('video');
-    video.muted = true;
-    video.playsInline = true;
-    video.srcObject = new MediaStream([media]);
-    await video.play();
-    if (!video.videoWidth) {
-      await new Promise((resolve) => {
-        video.onloadeddata = () => resolve(null);
-      });
+    const frame = await grabFrame(media);
+    if (!frame) {
+      setNote('The camera frame is not ready. Hold the ticket in view and try again.');
+      return;
     }
+    const width = frame instanceof HTMLVideoElement ? frame.videoWidth : frame.width;
+    const height = frame instanceof HTMLVideoElement ? frame.videoHeight : frame.height;
     const canvas = document.createElement('canvas');
-    canvas.width = video.videoWidth || 640;
-    canvas.height = video.videoHeight || 480;
-    canvas.getContext('2d')?.drawImage(video, 0, 0);
-    video.pause();
-    video.srcObject = null;
+    canvas.width = width || 640;
+    canvas.height = height || 480;
+    canvas.getContext('2d')?.drawImage(frame, 0, 0);
+    if (frame instanceof HTMLVideoElement) {
+      frame.pause();
+      frame.srcObject = null;
+    } else {
+      frame.close();
+    }
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
     if (!blob) {
       setNote('Could not grab a frame. Hold the ticket steady and try again.');

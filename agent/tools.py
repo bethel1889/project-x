@@ -20,6 +20,8 @@ from cases import (
     open_ticket,
     prepare_claim as build_claim,
     record_consent as store_consent,
+    record_stated_delay,
+    remember_seed,
     seed_cause,
     seed_delay,
     seed_fields,
@@ -63,6 +65,10 @@ def make_tools(book: Book):
         Ask them to confirm the fields. Read back only the summary.
         """
         del context
+        if book.active and book.active.decision is not None:
+            payload = assess(book, now=_now())
+            await _emit("check_claim", payload.get("rule_id") or "Rules engine", payload, kind="decision")
+            return _public(payload)
         mode = grok_mode()
         reader = "seed"
         sponsor = None
@@ -91,6 +97,7 @@ def make_tools(book: Book):
                 return _public(payload)
             fields = seed_fields(book.seed)
             note = f"The photo read failed, so this is demo seed {book.seed}. "
+        fields = remember_seed(book, fields)
         payload = open_ticket(book, fields, now=_now(), reader=reader)
         payload["summary"] = note + payload["summary"]
         label = "powered by Grok" if sponsor else f"Demo seed {fields.get('seed', '')}".strip()
@@ -109,16 +116,26 @@ def make_tools(book: Book):
         return _public(payload)
 
     @function_tool
-    async def get_delay(context: RunContext) -> str:
+    async def get_delay(context: RunContext, delay_minutes: int | None = None) -> str:
         """Look up the arrival delay for the confirmed ticket.
 
-        Say the summary, including whether the figure is live or a replay.
+        Say the summary, including whether the figure is live, a replay, or from the user.
+        Pass delay_minutes only when the user states how many minutes late the train arrived.
+        When this returns ok, call get_delay_cause and then check_claim.
+
+        Args:
+            delay_minutes: arrival delay in minutes, only if the user just said it.
         """
         del context
-        if book.seed is None:
-            payload = {"ok": False, "summary": "I can only replay a delay for a demo seed right now."}
-        else:
+        if delay_minutes is not None:
+            payload = record_stated_delay(book, delay_minutes, now=_now())
+        elif book.seed is not None:
             payload = attach_delay(book, seed_delay(book.seed))
+        else:
+            payload = {
+                "ok": False,
+                "summary": "I have no recorded delay for this ticket. How many minutes late did it arrive?",
+            }
         label = payload.get("label") or "Delay"
         await _emit("get_delay", label, payload, sponsor=None)
         return _public(payload)
@@ -130,10 +147,19 @@ def make_tools(book: Book):
         Call this after get_delay and before check_claim.
         """
         del context
-        if book.seed is None:
-            payload = {"ok": False, "summary": "I have no disruption notice for this ticket."}
-        else:
+        if book.seed is not None:
             payload = attach_cause(book, seed_cause(book.seed))
+        elif book.active and book.active.delay is not None:
+            payload = attach_cause(
+                book,
+                {
+                    "cause": None,
+                    "source": "none",
+                    "summary": "No disruption notice is on file.",
+                },
+            )
+        else:
+            payload = {"ok": False, "summary": "I need the delay before the disruption notice."}
         await _emit("get_delay_cause", payload.get("summary", "Cause"), payload)
         return _public(payload)
 

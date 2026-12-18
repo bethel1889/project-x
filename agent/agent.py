@@ -11,7 +11,9 @@ from dotenv import load_dotenv
 from livekit.agents import Agent, AgentServer, AgentSession, JobContext, cli
 from livekit.plugins import mazed
 
-from cases import Book, apply_seed
+from adapters.grok_real import read_ticket_image
+from adapters.registry import grok_mode
+from cases import Book, apply_seed, settle_shown_ticket
 from events import make_event, publish
 from instructions import GREETING, INSTRUCTIONS, KEYTERMS
 from tools import make_tools
@@ -39,6 +41,27 @@ async def _read_bytes(reader) -> bytes:
     return bytes(chunks)
 
 
+async def _announce(room, session: AgentSession, steps: list[tuple[str, dict]], preface: str) -> None:
+    for name, payload in steps:
+        kind = "decision" if name == "check_claim" else "tool"
+        label = str(payload.get("label") or payload.get("rule_id") or name)
+        sponsor = "Grok" if name == "read_ticket" and payload.get("reader") == "grok" else None
+        await publish(
+            room,
+            make_event(type=kind, name=name, label=label, data=payload, sponsor=sponsor),
+        )
+        if name == "check_claim" and payload.get("amount_cents") is not None:
+            await publish(room, make_event(type="money", name=name, label="Amount", data=payload))
+    summary = steps[-1][1].get("summary", "") if steps else ""
+    decided = any(name == "check_claim" for name, _ in steps)
+    watching = bool(steps) and steps[-1][1].get("state") == "watching"
+    if steps and not decided and not watching and steps[-1][1].get("ok"):
+        summary = f"{summary} How many minutes late did it arrive?"
+    await session.generate_reply(
+        instructions=f"{preface} Say this to the user, then stop. Do not call a tool: {summary}"
+    )
+
+
 @server.rtc_session(agent_name="project-x")
 async def entrypoint(ctx: JobContext):
     book = Book()
@@ -54,24 +77,11 @@ async def entrypoint(ctx: JobContext):
                 seed = int(message["seed"])
                 log.info("demo seed %s from %s", seed, participant_identity)
                 steps = apply_seed(book, seed, now=datetime.now(timezone.utc))
-                for name, payload in steps:
-                    kind = "decision" if name == "check_claim" else "tool"
-                    label = str(payload.get("label") or payload.get("rule_id") or name)
-                    await publish(
-                        ctx.room,
-                        make_event(type=kind, name=name, label=label, data=payload),
-                    )
-                    if name == "check_claim":
-                        await publish(
-                            ctx.room,
-                            make_event(type="money", name=name, label="Amount", data=payload),
-                        )
-                summary = steps[-1][1].get("summary", "")
-                await session.generate_reply(
-                    instructions=(
-                        "The demo seed was just checked by the rules engine. "
-                        f"Say this to the user, then stop. Do not call a tool: {summary}"
-                    )
+                await _announce(
+                    ctx.room,
+                    session,
+                    steps,
+                    "The demo seed was just checked by the rules engine.",
                 )
             except Exception:
                 log.exception("control message failed")
@@ -83,14 +93,41 @@ async def entrypoint(ctx: JobContext):
             try:
                 book.snapshot = await _read_bytes(reader)
                 log.info("ticket photo %s bytes from %s", len(book.snapshot), participant_identity)
-                await session.generate_reply(
-                    instructions=(
-                        "A ticket photo just arrived. Call read_ticket now. "
-                        "Do not invent fields."
+                if grok_mode() != "real":
+                    await session.generate_reply(
+                        instructions=(
+                            "Say this to the user, then stop: "
+                            "I cannot read a photo in this mode. Pick a demo seed on screen."
+                        )
                     )
+                    return
+                fields = await asyncio.to_thread(read_ticket_image, book.snapshot)
+                steps = settle_shown_ticket(
+                    book, fields, now=datetime.now(timezone.utc), reader="grok"
+                )
+                await _announce(
+                    ctx.room,
+                    session,
+                    steps,
+                    "The ticket photo was read and the rules engine decided the claim.",
                 )
             except Exception:
                 log.exception("snapshot failed")
+                summary = "I could not read that photo. Hold the ticket steady and snap it again."
+                await publish(
+                    ctx.room,
+                    make_event(
+                        type="tool",
+                        name="read_ticket",
+                        label="Ticket read failed",
+                        data={"ok": False, "summary": summary},
+                        sponsor="Grok",
+                        status="failed",
+                    ),
+                )
+                await session.generate_reply(
+                    instructions=f"Say this to the user, then stop. Do not call a tool: {summary}"
+                )
 
         asyncio.create_task(run())
 

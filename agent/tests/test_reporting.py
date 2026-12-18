@@ -15,7 +15,9 @@ from cases import (
     open_ticket,
     prepare_claim,
     record_consent,
+    record_stated_delay,
     seed_cause,
+    settle_shown_ticket,
     seed_delay,
     seed_fields,
 )
@@ -143,3 +145,65 @@ def test_yes_prepares_the_claim_through_the_voice_tools(monkeypatch):
     assert consent["ok"] is True
     assert ready["state"] == "ready"
     assert totals["ok"] is True
+
+
+def test_shown_seed_ticket_is_priced_by_the_engine():
+    fields = {
+        "operator": "oebb",
+        "origin": "Wien Hauptbahnhof",
+        "destination": "München Hauptbahnhof",
+        "categories": ["RJ"],
+        "train_number": "RJ61",
+        "fare_cents": None,
+        "departure_at": None,
+        "scheduled_arrival_at": None,
+    }
+    steps = settle_shown_ticket(Book(), fields, now=NOW, reader="grok")
+    assert steps[-1][0] == "check_claim"
+    assert steps[-1][1]["amount_cents"] == 1_475
+    assert steps[-1][1]["summary"].startswith("€14.75")
+
+
+def test_shown_ticket_uses_the_engine_for_a_stated_delay():
+    book = Book()
+    fields = {
+        "operator": "db",
+        "origin": "Hamburg Hbf",
+        "destination": "Frankfurt Hbf",
+        "categories": ["ICE"],
+        "train_number": "ICE 999",
+        "fare_cents": 10_000,
+        "ticket_kind": "single",
+        "travel_class": 2,
+        "departure_at": "2026-12-17T08:00:00+01:00",
+        "scheduled_arrival_at": "2026-12-17T12:00:00+01:00",
+        "refunded": False,
+    }
+    steps = settle_shown_ticket(book, fields, now=NOW, reader="grok")
+    assert steps[-1][0] == "identify_journey"
+    stated = record_stated_delay(book, 130, now=NOW)
+    assert stated["source"] == "user_evidence"
+    assert stated["label"].startswith("From you, captured ")
+    attach_cause(book, {"cause": None, "source": "none", "summary": "No disruption notice is on file."})
+    decision = assess(book, now=NOW)
+    assert decision["eligible"] is True
+    assert decision["amount_cents"] == 5_000
+
+
+def test_missing_ticket_times_do_not_crash():
+    book = Book()
+    open_ticket(
+        book,
+        {"operator": "oebb", "origin": "Linz", "destination": "Graz", "categories": ["RJ"]},
+        now=NOW,
+        reader="grok",
+    )
+    result = identify_journey(book, now=NOW)
+    assert result["ok"] is False
+    assert "arrival time" in result["summary"]
+
+
+def test_check_claim_can_be_repeated():
+    result = run_seed(1)
+    again = assess(result["book"], now=NOW)
+    assert again["amount_cents"] == 1_475
