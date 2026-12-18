@@ -54,7 +54,7 @@ export const WelcomeView = ({
       </section>
 
       <div className="fixed bottom-5 left-0 flex w-full items-center justify-center px-4">
-        <p className="text-muted-foreground max-w-prose text-sm leading-5 text-pretty">
+        <p className="text-muted-foreground max-w-prose text-center text-sm leading-5 text-pretty">
           Project X is an AI assistant. Camera and microphone start with the call. Voice by Mazed
           Percept-1 on LiveKit.
         </p>
