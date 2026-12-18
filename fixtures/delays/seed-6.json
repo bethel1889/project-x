@@ -2,5 +2,6 @@
   "seed": 6,
   "delay_minutes": 65,
   "source": "replayed",
-  "captured_at": "2026-12-17T12:00:00+01:00"
+  "captured_at": "2026-12-17T12:00:00+01:00",
+  "demo": true
 }

@@ -204,8 +204,9 @@ class Watcher:
                 "delay_minutes": int(minutes),
                 "source": "replayed",
                 "captured_at": now.isoformat(),
-                "label": f"Demo injection, captured {vienna_label(now)}",
+                "label": f"Demo data, captured {vienna_label(now)}",
                 "injected": True,
+                "demo": True,
             }
             self.save()
             await self.emit(

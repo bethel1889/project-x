@@ -160,7 +160,10 @@ def attach_delay(book: Book, delay: dict) -> dict:
     captured = _parse(delay["captured_at"])
     source = delay.get("source", "replayed")
     clock = vienna_label(captured)
-    if source == "user_evidence":
+    if delay.get("demo"):
+        # Seed fixtures are made up for the demo; never call them real data.
+        label = f"Demo data, captured {clock}"
+    elif source == "user_evidence":
         label = f"From you, captured {clock}"
     elif source == "live":
         label = f"Live, captured {clock}"

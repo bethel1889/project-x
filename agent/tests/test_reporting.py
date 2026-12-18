@@ -34,7 +34,8 @@ def run_seed(number: int, now: datetime = NOW) -> dict:
     assert identified["ok"] is True
     delayed = attach_delay(book, seed_delay(number))
     assert delayed["source"] == "replayed"
-    assert delayed["label"].startswith("Replay of real data, captured ")
+    assert delayed["label"].startswith("Demo data, captured ")
+    assert "real" not in delayed["label"].lower()
     caused = attach_cause(book, seed_cause(number))
     assert caused["ok"] is True
     return assess(book, now=now) | {"book": book}
