@@ -1,0 +1,20 @@
+[project]
+name = "project-x"
+version = "0.1.0"
+description = "Project X voice agent for EU train delay compensation"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "livekit-agents~=1.8",
+    "livekit-plugins-mazed @ https://percept.mazed.ai/downloads/livekit_plugins_mazed-0.1.0-py3-none-any.whl",
+    "python-dotenv>=1.0.1",
+]
+
+[dependency-groups]
+dev = ["pytest>=8.3"]
+
+[tool.uv]
+default-groups = ["dev"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
