@@ -1,0 +1,15 @@
+{
+  "id": "EU-2021-782",
+  "status": "verified",
+  "source_url": "https://eur-lex.europa.eu/EN/legal-content/summary/eu-rail-passengers-rights.html",
+  "bands": [
+    {"min_minutes": 120, "percent": 50, "rule_id": "EU-2021-782-50"},
+    {"min_minutes": 60, "percent": 25, "rule_id": "EU-2021-782-25"}
+  ],
+  "minimum_payout_cents": 400,
+  "deadline_months": 3,
+  "payment_days": 30,
+  "heads_up_minutes": 45,
+  "force_majeure_causes": ["weather", "natural_disaster", "trespass"],
+  "not_force_majeure": ["strike"]
+}

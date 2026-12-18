@@ -1,0 +1,14 @@
+{
+  "id": "DE-DB",
+  "status": "verified",
+  "source_url": "https://int.bahn.de/en/booking-information/passenger-rights/legal-regulations",
+  "fallback_deadline_months": 12,
+  "excluded_modes": ["U-Bahn", "tram", "bus", "taxi"],
+  "season": {
+    "deutschlandticket": {"rule_id": "DE-SEASON-LOCAL", "class_2_cents": 150, "class_1_cents": 225},
+    "season_local": {"rule_id": "DE-SEASON-LOCAL", "class_2_cents": 150, "class_1_cents": 225},
+    "season_long": {"rule_id": "DE-SEASON-LONG", "class_2_cents": 500, "class_1_cents": 750},
+    "bahncard100": {"rule_id": "DE-SEASON-BC100", "class_2_cents": 1000, "class_1_cents": 1500}
+  },
+  "yearly_cap_percent": 25
+}
