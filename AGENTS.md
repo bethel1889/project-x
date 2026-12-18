@@ -145,6 +145,74 @@ Each seed: a printable ticket (PDF/PNG in fixtures/tickets/) + `.expected.json` 
 Printed copies are held to the camera in the demo. In `GROK_MODE=fake`, read_ticket can't see the image: the web demo
 controls include a "This is seed N" picker that tells the agent which `.expected.json` to return.
 
+## Trip modes, live rescue and notifications
+Time-box: done by 16:40, feature freeze 16:45. Don't break what works; run the acceptance test after each step.
+No phone calls, SMS, booking or payments.
+
+1. **Two modes at the start.** After the greeting Project X asks by voice: "Do you want me to find money from
+   past trips, or watch the trip you're on now?" Two matching buttons on the voice screen do the same.
+   "Find claims" = the existing reporting flow. "Track my trip" = the user shows or describes the ticket → watch it
+   (existing watcher).
+2. **Notification permission when a future trip is added.** When a watch is created, Project X asks: "Should I alert
+   you if this train is delayed, even when you're in another tab?" On yes, the app requests browser notification
+   permission from a button click (browsers require a user gesture): an "Allow alerts" button appears with the
+   question. The answer is recorded as a consent record. If permission is denied or unsupported, say so once and rely
+   on the in-app alert only.
+3. **When a tracked trip is delayed** (expected delay crosses 60 min, or a cancellation), run in parallel, each
+   publishing its own steps to the agent log:
+   a) **Provisional claim** via the engine using the EXPECTED delay, marked "provisional – final after arrival". It
+      becomes "ready" only after the actual arrival delay is confirmed.
+   b) **Next best connection:** new tool `find_alternatives` using the Apify DB actor's journey search (same
+      APIFY_TOKEN; read the actor's docs, don't guess). From the current or next station to the final destination,
+      departing from now. Rank by arrival time, then fewer changes. Return at most 2 options plus "stay on" with its
+      expected arrival, each with "source: Apify, captured HH:MM". Never invent a connection; if the search fails, say
+      so and offer "stay on". Ticket validity: EU 2021/782 lets the passenger continue by rerouting at the earliest
+      opportunity under comparable conditions, or take a refund, when ≥60 min delay at the final destination is
+      expected. Same operator's long-distance trains on the same route → "likely covered, confirm with staff"; other
+      operators or train types → "may need staff approval". Mark unverified points. Apify must not block a tool past
+      55 s: start the search when the alert fires, cache, return "still searching" if needed.
+4. **Alerting the user.** When a) and b) are done (or after 40 s with whatever is ready):
+   - Page visible: Project X speaks up right away (ion cloud "Calling" state: one bright pulse, then speaking).
+   - Page hidden (other tab, minimised): browser notification, title "Project X: your train is delayed", body like
+     "RJX 166 now ~74 min late. You may be owed ~€X. Tap to talk." (amount from the engine). Also flash the tab title
+     and play a short soft chime once. Clicking the notification focuses the tab and opens the voice screen; Project
+     X then speaks up. Don't speak to an empty room: wait until the page is visible (Page Visibility API), then call
+     generate_reply.
+   - If the user doesn't return within 5 minutes, keep the alert waiting on screen; never repeat a notification more
+     than once.
+   - Example speech: "Your Railjet will now arrive about 74 minutes late. If that holds, you're owed about €X and I've
+     prepared the claim. There's also a faster option: the ICE at 19:12 gets you to Munich at 22:05. Do you want to
+     switch, stay on, or get a refund instead?"
+   - Choices by voice and buttons: **switch** (show the plan; nothing is booked), **stay on**, **refund instead**.
+     Refund: a refunded trip gets no delay compensation; say so in one sentence before the user confirms. Switch:
+     recalculate from the ACTUAL arrival on the new train; if the delay ends up under 60 min, nothing is owed; say so
+     honestly.
+5. **Payout choice: cash or ticket voucher.** When a claim is ready: "Paid to your bank, or as a voucher for your next
+   ticket?" ÖBB: voucher available, valid 10 years, usable on ÖBB passenger services (source:
+   https://oebb.at/en/fragen-und-antworten/rechte-pflichten/fahrgastrechte); the claim pack then says "request payout
+   as ÖBB voucher". DB online claims: bank transfer only (source in rules/DE.json); explain if the user asks for a
+   voucher. Project X never buys a ticket. Default: cash.
+6. **Demo and tests.** Seed 7 (RJX 166 Wien → München, today 18:30) is the tracking demo: add ticket → allow alerts →
+   switch to another tab → inject +74 min (demo controls also via a URL or keyboard shortcut so it works while the tab
+   is hidden, e.g. a small second "control" tab) → notification → click → Project X speaks → choice. Add
+   `fixtures/alternatives/seed-7.json` (`"synthetic": true`, labelled "Sample data") as the fallback when Apify is
+   off or fails. Extend the acceptance test: track → alert consent → inject delay → provisional claim + alternatives
+   in parallel → alert (visible case) → choice "stay on" → arrival re-check → claim ready → payout "voucher" (ÖBB).
+   Tests: refund → no compensation; switch to a faster train → delay under 60 → nothing owed; DB + voucher → bank
+   transfer only explained; hidden page → notification sent, no speech until visible; declined permission → in-app
+   alert only.
+
+Cut order if short on time: voucher choice, then the refund option, then live Apify alternatives (keep the
+fixture). Never cut the two modes, the parallel claim + alternatives, or the alert.
+
+Open points found while adding this section (to settle before encoding, not changed here):
+- DB voucher: the Status spot-check found DB's own page offers a voucher OR a bank payout for delay compensation;
+  bank-transfer-only is stated for a withdrawn trip. Item 5 says DB online = bank only. status: conflicting.
+- ÖBB voucher "valid 10 years": status: unverified (source page not yet read).
+- Seed 7 changes from RJ 63 at 20:30 to RJX 166 at 18:30; the fixture, printed ticket and README table follow.
+  RJX 166 itself is not checked against the timetable (Apify listed ICE 166 at 13:28 on this route today).
+- The engine gives €14.75 for 74 min on a €59 fare; the "~€12" in the example text was illustrative.
+
 ## Real tickets (standing instruction)
 Tickets in `fixtures/real/` (gitignored) replace seeds with the same scenario number. When one has no `.expected.json`:
 parse it, ask the user for the actual delay + evidence if unknown (`source: "user_evidence"`), then run
@@ -166,6 +234,7 @@ parse it, ask the user for the actual delay + evidence if unknown (`source: "use
 - `cd agent && uv run python print_tickets.py`: regenerate the printable seed tickets (SVG)
 
 ## Status
+- Full check 15:25: a headless participant joined a LiveKit Cloud room with real Mazed and Grok. Greeting with disclosure → snapped printed seed 1 (Grok, 7 s) → €14.75 → Seed 4 → AT-REGIONAL → inject +74 → unprompted spoken alert → skip to arrival → €14.75. Fixed: a snapped seed 1 was matched to seed 7 (same route); matching now compares train-number digits and departure time. The web sources had CRLF from the scaffold, which failed `next build` (prettier); they are now LF and `npm run build` passes. pytest 43 passed, `tsc` clean, eslint 0 errors. The welcome screen was checked at 390 px and 1440 px. Not tested: the call screen by eye in a real browser, and a spoken "yes" (needs a microphone).
 - M6 done: `seed_sync` recomputes all 7 seeds with the engine (seed 7 through the watcher: inject +74, yes, arrival) and rewrites the README table; `fixtures/real/seed-N.expected.json` (+ `.delay.json`) replaces a seed. `tests/test_seed_sync.py` fails if README and engine disagree. README covers setup, env vars, the demo script (naming only working integrations) and real vs mocked; PLUGIN.md covers each adapter. 42 tests pass offline.
 - M5 polish: the welcome screen and panel carry "Other travel apps tell you what went wrong. We make it right." The LiveKit starter header (uppercase label, logo) is gone; credit is in the footer. The amount card shows the delay source and captured time. Failed steps say "Failed:" in text, and checks in progress say "Checking:". Panel controls are 44 px with hover, pressed and a visible focus ring. Reduced motion is respected, and the view fade is 300 ms eased. The accent stays on the euro amount. Contrast (calculated): text 19.8:1, muted 4.74:1, money 6.67:1 (dark 11.55:1), failed 4.77:1. Fonts are unchanged: Public Sans for text (plain, legible, not on the banned list) and Commit Mono from the starter. `tsc` is clean. Not yet checked by eye at 390 px or 1440 px.
 - Seed delays are now labelled "Demo data, captured HH:MM" on screen and in speech (fixtures carry `"demo": true`). An Apify run showed the seed trains are not in DB's timetable, so "Replay of real data" was wrong for them. The injected +74 min uses the same label. "Replay of real data" is kept only for genuinely captured replays.
