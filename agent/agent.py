@@ -11,8 +11,9 @@ from dotenv import load_dotenv
 from livekit.agents import Agent, AgentServer, AgentSession, JobContext, cli
 from livekit.plugins import mazed
 
+from adapters import apify_delay
 from adapters.grok_real import read_ticket_image
-from adapters.registry import grok_mode
+from adapters.registry import delay_provider, grok_mode
 from cases import Book, apply_seed, settle_shown_ticket
 from events import make_event, publish
 from instructions import GREETING, INSTRUCTIONS, KEYTERMS
@@ -23,6 +24,9 @@ from watcher import Clock, Watcher
 load_dotenv(".env.local")
 
 log = logging.getLogger("projectx")
+
+# A watched real train is re-checked through Apify at most this often (each run costs ~$0.10).
+WATCH_REFRESH_SECONDS = 300
 
 server = AgentServer()
 
@@ -58,7 +62,10 @@ async def _announce(room, session: AgentSession, steps: list[tuple[str, dict]], 
     decided = any(name == "check_claim" for name, _ in steps)
     watching = bool(steps) and steps[-1][1].get("state") == "watching"
     if steps and not decided and not watching and steps[-1][1].get("ok"):
-        summary = f"{summary} How many minutes late did it arrive?"
+        if delay_provider() == "apify":
+            summary = f"{summary} Shall I check the live delay with DB?"
+        else:
+            summary = f"{summary} How many minutes late did it arrive?"
     await session.generate_reply(
         instructions=f"{preface} Say this to the user, then stop. Do not call a tool: {summary}"
     )
@@ -117,6 +124,8 @@ async def entrypoint(ctx: JobContext):
                 steps = settle_shown_ticket(
                     book, fields, now=datetime.now(timezone.utc), reader="grok"
                 )
+                if book.seed is None and book.active and delay_provider() == "apify":
+                    apify_delay.start(book.active.fields)  # start early; get_delay picks it up
                 await _announce(
                     ctx.room,
                     session,
@@ -154,7 +163,14 @@ async def entrypoint(ctx: JobContext):
     async def emit(event: dict) -> None:
         await publish(ctx.room, event)
 
-    watcher = Watcher(book, store=Store(), clock=Clock(), say=say, emit=emit)
+    def live_delay(case) -> dict | None:
+        # Real trains only: demo seeds are fixtures that are not in DB's timetable.
+        if delay_provider() != "apify" or case.fields.get("seed") is not None:
+            return None
+        apify_delay.start(case.fields, max_age_seconds=WATCH_REFRESH_SECONDS)
+        return apify_delay.fetch(case.fields, wait_seconds=0)
+
+    watcher = Watcher(book, store=Store(), clock=Clock(), say=say, emit=emit, live_delay=live_delay)
 
     await ctx.connect()
     await session.start(

@@ -64,8 +64,10 @@ class Watcher:
         say: Say,
         emit: Emit,
         read_delay: Callable[[Case], dict] | None = None,
+        live_delay: Callable[[Case], dict | None] | None = None,
         poll_seconds: float = 2.0,
     ) -> None:
+        self.live_delay = live_delay
         self.book = book
         self.store = store
         self.clock = clock
@@ -235,12 +237,44 @@ class Watcher:
                 case = self.book.cases.get(ticket_id)
                 if watch.get("done") or case is None or case.journey is None:
                     continue
+                await self._refresh_live(case)
                 minutes = int((case.delay or {}).get("delay_minutes") or 0)
                 arrival = case.journey.scheduled_arrival_at + timedelta(minutes=minutes)
                 if now >= arrival:
                     await self._arrive(case, watch, now)
                 else:
                     await self._check_expected(case, watch, minutes, now)
+
+    async def _refresh_live(self, case: Case) -> None:
+        """Take a newer live reading for a real watched train. Demo injections are left alone."""
+        if self.live_delay is None or (case.delay or {}).get("injected"):
+            return
+        try:
+            live = self.live_delay(case)
+        except Exception:
+            log.exception("live delay refresh failed")
+            return
+        if not live or live.get("status") != "live":
+            return
+        previous = (case.delay or {}).get("delay_minutes")
+        case.delay = {
+            "delay_minutes": live["delay_minutes"],
+            "source": "live",
+            "captured_at": live["captured_at"],
+            "label": f"Live from DB via Apify, captured {vienna_label(datetime.fromisoformat(live['captured_at']))}",
+        }
+        if previous != live["delay_minutes"]:
+            self.save()
+            await self.emit(
+                make_event(
+                    type="tool",
+                    name="get_delay",
+                    label=case.delay["label"],
+                    sponsor="Apify",
+                    data={"summary": f"{live['train']} expected {live['delay_minutes']} minutes late.", **case.delay},
+                )
+            )
+            await self.publish_watches()
 
     async def _check_expected(self, case: Case, watch: dict, minutes: int, now: datetime) -> None:
         preview = expected_decision(case, now=now)

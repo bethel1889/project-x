@@ -33,7 +33,7 @@ def load_delay(number: int) -> dict:
     data = json.loads(path.read_text(encoding="utf-8"))
     provider = delay_provider()
     data["provider_requested"] = provider
-    if provider != "replay":
+    if provider not in {"replay", "apify"}:
         data["unwired"] = provider
     return data
 

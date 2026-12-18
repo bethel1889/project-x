@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from datetime import datetime, timezone
 
 from livekit.agents import RunContext, function_tool, get_job_context
 
+from adapters import apify_delay
 from adapters.grok_real import read_ticket_image
-from adapters.registry import grok_mode
+from adapters.registry import delay_provider, grok_mode
+
+# Percept-1 tool timeout is 55 s; leave room for the reply.
+APIFY_WAIT_SECONDS = 40
 from cases import (
     Book,
     assess,
@@ -112,6 +117,9 @@ def make_tools(book: Book, watcher=None):
         """
         del context
         payload = name_journey(book, now=_now())
+        case = book.active
+        if payload.get("ok") and book.seed is None and case is not None and delay_provider() == "apify":
+            apify_delay.start(case.fields)  # start early; get_delay picks it up
         await _emit("identify_journey", "Journey", payload)
         return _public(payload)
 
@@ -127,17 +135,34 @@ def make_tools(book: Book, watcher=None):
             delay_minutes: arrival delay in minutes, only if the user just said it.
         """
         del context
+        sponsor = None
+        case = book.active
         if delay_minutes is not None:
             payload = record_stated_delay(book, delay_minutes, now=_now())
         elif book.seed is not None:
+            # Demo seeds are fixtures, not trains in DB's timetable: they keep their labelled replay.
             payload = attach_delay(book, seed_delay(book.seed))
+        elif delay_provider() == "apify" and case is not None and case.journey is not None:
+            sponsor = "Apify"
+            await _emit("get_delay", "Checking live delay", {"summary": "Asking DB through Apify."}, sponsor=sponsor, status="running")
+            live = await asyncio.to_thread(apify_delay.fetch, case.fields, wait_seconds=APIFY_WAIT_SECONDS)
+            if live["status"] == "live":
+                payload = attach_delay(book, live)
+                payload["summary"] = f"{payload['summary']} DB lists it as {live['train']}."
+            elif live["status"] == "checking":
+                payload = {"ok": False, "summary": "Still checking the live delay with Apify. Ask me again in a moment."}
+            else:
+                payload = {
+                    "ok": False,
+                    "summary": f"{live['summary']} How many minutes late did it arrive?",
+                }
         else:
             payload = {
                 "ok": False,
                 "summary": "I have no recorded delay for this ticket. How many minutes late did it arrive?",
             }
-        label = payload.get("label") or "Delay"
-        await _emit("get_delay", label, payload, sponsor=None)
+        label = payload.get("label") or ("powered by Apify" if sponsor else "Delay")
+        await _emit("get_delay", label, payload, sponsor=sponsor, status="done" if payload.get("ok") else "failed")
         return _public(payload)
 
     @function_tool
