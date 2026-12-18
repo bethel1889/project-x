@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import { useTheme } from 'next-themes';
 import { AnimatePresence, motion } from 'motion/react';
 import { useAgent, useSessionContext } from '@livekit/components-react';
@@ -36,6 +37,22 @@ export function ViewController({ isVideoInputSupported }: ViewControllerProps) {
   const { isConnected, start } = useSessionContext();
   const agent = useAgent();
   const { resolvedTheme } = useTheme();
+  const [calling, setCalling] = useState(false);
+
+  // "Calling" state: one bright pulse before Project X speaks up unprompted.
+  useEffect(() => {
+    let timer = 0;
+    const onCalling = () => {
+      setCalling(true);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setCalling(false), 650);
+    };
+    window.addEventListener('projectx-calling', onCalling);
+    return () => {
+      window.removeEventListener('projectx-calling', onCalling);
+      window.clearTimeout(timer);
+    };
+  }, []);
 
   return (
     <AnimatePresence mode="wait">
@@ -79,7 +96,7 @@ export function ViewController({ isVideoInputSupported }: ViewControllerProps) {
             }}
             isPreConnectBufferEnabled={true}
             themeMode={resolvedTheme === 'dark' ? 'dark' : 'light'}
-            className="min-h-0"
+            className={calling ? 'px-calling min-h-0' : 'min-h-0'}
           />
           <ClaimPanels />
         </motion.div>

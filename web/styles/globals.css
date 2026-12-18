@@ -135,6 +135,22 @@
   }
 }
 
+/* "Calling": one bright pulse on the voice view, then Project X speaks. */
+@keyframes px-call {
+  0% {
+    filter: brightness(1);
+  }
+  35% {
+    filter: brightness(1.9);
+  }
+  100% {
+    filter: brightness(1);
+  }
+}
+.px-calling {
+  animation: px-call 600ms ease-out 1;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

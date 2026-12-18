@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Track } from 'livekit-client';
 import { useRoomContext } from '@livekit/components-react';
+import { TripAlerts } from '@/components/app/trip-alerts';
 
 type PxEvent = {
   id: string;
@@ -66,6 +67,7 @@ export function ClaimPanels() {
   } | null;
   const amount = typeof money?.data.amount_cents === 'number' ? money.data.amount_cents : null;
   const likely = money?.label === 'Likely';
+  const provisional = money?.label === 'Provisional';
   const watchEvent = [...events].reverse().find((event) => event.name === 'watches');
   const watches = (watchEvent?.data.watches ?? []) as WatchRow[];
   const logEvents = events.filter((event) => event.name !== 'watches');
@@ -87,7 +89,7 @@ export function ClaimPanels() {
   }
 
   async function sendControl(message: Record<string, unknown>, text: string) {
-    setNote(text);
+    if (text) setNote(text);
     await room.localParticipant.sendText(JSON.stringify(message), { topic: 'projectx.control' });
   }
 
@@ -172,6 +174,7 @@ export function ClaimPanels() {
       <p className="text-base leading-snug font-semibold text-balance">
         Other travel apps tell you what went wrong. We make it right.
       </p>
+      <TripAlerts events={events} send={sendControl} />
       <button
         type="button"
         onClick={() => void snapTicket()}
@@ -253,7 +256,9 @@ export function ClaimPanels() {
       </section>
 
       <section>
-        <h2 className="text-lg font-semibold">{likely ? 'Likely owed' : 'Amount'}</h2>
+        <h2 className="text-lg font-semibold">
+          {provisional ? 'Provisional – final after arrival' : likely ? 'Likely owed' : 'Amount'}
+        </h2>
         <p className="text-4xl font-semibold text-[var(--money)] tabular-nums">
           {amount === null ? '—' : euros(amount)}
         </p>
