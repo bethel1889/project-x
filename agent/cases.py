@@ -390,17 +390,22 @@ def _place(value: str) -> str:
 
 
 def match_seed(fields: dict) -> int | None:
-    """Match a read ticket to a demo seed by train number, then by route."""
-    train = _norm(str(fields.get("train_number") or ""))
+    """Match a read ticket to a demo seed by train number, then by route and departure time.
+
+    Train numbers compare by digits ("RJ 61", "RJ61" and "61" match). Seeds 1 and 7 share a route,
+    so a route match prefers the seed with the same departure; with no time read, the first seed wins.
+    """
+    train = re.sub(r"\D", "", str(fields.get("train_number") or ""))
     origin = _place(str(fields.get("origin") or ""))
     destination = _place(str(fields.get("destination") or ""))
     operator = str(fields.get("operator") or "").lower()
+    departure = str(fields.get("departure_at") or "")[:16]
     by_route: int | None = None
     for number in range(1, 8):
         seed = load_seed(number)
         if operator and seed.get("operator") != operator:
             continue
-        if train and _norm(str(seed.get("train_number") or "")) == train:
+        if train and re.sub(r"\D", "", str(seed.get("train_number") or "")) == train:
             return number
         same_route = (
             origin
@@ -408,7 +413,9 @@ def match_seed(fields: dict) -> int | None:
             and _place(str(seed.get("origin") or "")) == origin
             and _place(str(seed.get("destination") or "")) == destination
         )
-        if same_route:
+        if same_route and departure and str(seed.get("departure_at") or "")[:16] == departure:
+            return number
+        if same_route and by_route is None:
             by_route = number
     return by_route
 

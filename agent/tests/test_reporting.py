@@ -165,6 +165,17 @@ def test_shown_seed_ticket_is_priced_by_the_engine():
     assert steps[-1][1]["summary"].startswith("€14.75")
 
 
+def test_shown_seed_one_is_not_mistaken_for_seed_seven():
+    # Found in a live call: Grok read "61" and the route-only match picked seed 7 (same route).
+    from cases import match_seed
+
+    base = {"operator": "oebb", "origin": "Wien Hbf", "destination": "München Hbf", "categories": ["RJ"]}
+    assert match_seed(dict(base, train_number="61")) == 1
+    assert match_seed(dict(base, train_number=None, departure_at="2026-12-17T08:10:00+01:00")) == 1
+    assert match_seed(dict(base, train_number=None, departure_at="2026-12-18T20:30:00+01:00")) == 7
+    assert match_seed(dict(base, train_number=None)) == 1
+
+
 def test_shown_ticket_uses_the_engine_for_a_stated_delay():
     book = Book()
     fields = {
