@@ -47,7 +47,10 @@ export async function POST(req: Request) {
       body = JSON.parse(raw);
     }
     const roomConfig = body?.room_config
-      ? RoomConfiguration.fromJson(body.room_config, { ignoreUnknownFields: true })
+      ? RoomConfiguration.fromJson(
+          body.room_config as Parameters<typeof RoomConfiguration.fromJson>[0],
+          { ignoreUnknownFields: true }
+        )
       : new RoomConfiguration();
 
     // Generate participant token

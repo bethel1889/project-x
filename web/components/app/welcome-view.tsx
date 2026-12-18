@@ -30,34 +30,33 @@ export const WelcomeView = ({
 }: React.ComponentProps<'div'> & WelcomeViewProps) => {
   return (
     <div ref={ref}>
-      <section className="bg-background flex flex-col items-center justify-center text-center">
+      <section className="bg-background flex flex-col items-center justify-center px-4 text-center">
         <WelcomeImage />
 
-        <p className="text-foreground max-w-prose pt-1 leading-6 font-medium">
-          Chat live with your voice AI agent
+        <h1 className="text-foreground text-4xl leading-tight font-semibold text-balance">
+          Project X
+        </h1>
+        <p className="text-foreground mt-3 max-w-[32ch] text-xl leading-snug text-balance">
+          Other travel apps tell you what went wrong. We make it right.
+        </p>
+        <p className="text-muted-foreground mt-4 max-w-[52ch] text-base leading-normal text-pretty">
+          Hold a late train ticket up to the camera and talk. Project X checks the EU delay rules
+          and prepares the claim; you send it.
         </p>
 
         <Button
           size="lg"
           onClick={onStartCall}
-          className="mt-6 w-64 rounded-full font-mono text-xs font-bold tracking-wider uppercase"
+          className="mt-8 min-h-11 w-64 cursor-pointer rounded-md text-base font-semibold focus-visible:outline-2 focus-visible:outline-offset-2"
         >
           {startButtonText}
         </Button>
       </section>
 
-      <div className="fixed bottom-5 left-0 flex w-full items-center justify-center">
-        <p className="text-muted-foreground max-w-prose pt-1 text-xs leading-5 font-normal text-pretty md:text-sm">
-          Need help getting set up? Check out the{' '}
-          <a
-            target="_blank"
-            rel="noopener noreferrer"
-            href="https://docs.livekit.io/agents/start/voice-ai/"
-            className="underline"
-          >
-            Voice AI quickstart
-          </a>
-          .
+      <div className="fixed bottom-5 left-0 flex w-full items-center justify-center px-4">
+        <p className="text-muted-foreground max-w-prose text-sm leading-5 text-pretty">
+          Project X is an AI assistant. Camera and microphone start with the call. Voice by Mazed
+          Percept-1 on LiveKit.
         </p>
       </div>
     </div>

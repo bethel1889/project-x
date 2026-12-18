@@ -23,8 +23,8 @@ const VIEW_MOTION_PROPS = {
   animate: 'visible',
   exit: 'hidden',
   transition: {
-    duration: 0.5,
-    ease: 'linear',
+    duration: 0.3,
+    ease: 'easeOut' as const,
   },
 };
 
@@ -44,7 +44,7 @@ export function ViewController({ isVideoInputSupported }: ViewControllerProps) {
         <MotionWelcomeView
           key="welcome"
           {...VIEW_MOTION_PROPS}
-          startButtonText="Start call"
+          startButtonText="Start the call"
           onStartCall={() => {
             void start({
               tracks: {
@@ -66,7 +66,9 @@ export function ViewController({ isVideoInputSupported }: ViewControllerProps) {
         >
           <MotionSessionView
             preConnectMessage={
-              agent.isConnected ? 'Agent is listening, ask it a question' : 'Waiting for agent'
+              agent.isConnected
+                ? 'Project X is listening. Hold up a late ticket.'
+                : 'Connecting to Project X'
             }
             controls={{
               leave: true,

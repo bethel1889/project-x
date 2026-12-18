@@ -29,12 +29,7 @@ export function ThemeToggle({ className }: ThemeToggleProps) {
       <span className="sr-only">Color scheme toggle</span>
       <button type="button" onClick={() => setTheme('dark')} className="cursor-pointer p-1 pl-1.5">
         <span className="sr-only">Enable dark color scheme</span>
-        <MoonIcon
-          suppressHydrationWarning
-          size={16}
-          weight="bold"
-          className={dimmed('dark')}
-        />
+        <MoonIcon suppressHydrationWarning size={16} weight="bold" className={dimmed('dark')} />
       </button>
       <button
         type="button"
@@ -42,12 +37,7 @@ export function ThemeToggle({ className }: ThemeToggleProps) {
         className="cursor-pointer px-1.5 py-1"
       >
         <span className="sr-only">Enable light color scheme</span>
-        <SunIcon
-          suppressHydrationWarning
-          size={16}
-          weight="bold"
-          className={dimmed('light')}
-        />
+        <SunIcon suppressHydrationWarning size={16} weight="bold" className={dimmed('light')} />
       </button>
       <button
         type="button"

@@ -25,6 +25,10 @@ type WatchRow = {
   done: boolean;
 };
 
+// Shared control states: 44px target, pointer, visible focus ring, 150ms colour change.
+const CONTROL =
+  'min-h-11 cursor-pointer rounded-md py-2 text-sm transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground active:translate-y-px';
+
 function euros(cents: unknown): string {
   const value = typeof cents === 'number' ? cents : 0;
   return new Intl.NumberFormat('de-AT', { style: 'currency', currency: 'EUR' }).format(value / 100);
@@ -65,6 +69,17 @@ export function ClaimPanels() {
   const watchEvent = [...events].reverse().find((event) => event.name === 'watches');
   const watches = (watchEvent?.data.watches ?? []) as WatchRow[];
   const logEvents = events.filter((event) => event.name !== 'watches');
+  const delayEvent = [...events]
+    .reverse()
+    .find(
+      (event) =>
+        event.name === 'get_delay' &&
+        event.status === 'done' &&
+        event.data.delay_minutes !== undefined
+    );
+  const delaySource = delayEvent
+    ? `${String(delayEvent.data.delay_minutes)} min delay. ${delayEvent.label}.`
+    : null;
 
   async function chooseSeed(seed: number) {
     setNote(`Asking Project X to read seed ${seed}.`);
@@ -153,48 +168,62 @@ export function ClaimPanels() {
   }
 
   return (
-    <aside className="bg-background flex h-full min-h-0 flex-col gap-4 overflow-y-auto border-t p-4 lg:border-t-0 lg:border-l">
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={() => void snapTicket()}
-          className="bg-foreground text-background min-h-11 cursor-pointer rounded-md px-3 py-2 text-sm"
-        >
-          Snap ticket
-        </button>
-        {[1, 2, 3, 4, 5, 6, 7].map((seed) => (
+    <aside className="bg-background flex h-full min-h-0 flex-col gap-6 overflow-y-auto border-t p-4 lg:border-t-0 lg:border-l">
+      <p className="text-base leading-snug font-semibold text-balance">
+        Other travel apps tell you what went wrong. We make it right.
+      </p>
+      <button
+        type="button"
+        onClick={() => void snapTicket()}
+        className={`bg-foreground text-background hover:bg-foreground/85 w-full ${CONTROL}`}
+      >
+        Snap ticket
+      </button>
+      <section aria-labelledby="demo-controls">
+        <h2 id="demo-controls" className="text-sm font-semibold">
+          Demo controls
+        </h2>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {[1, 2, 3, 4, 5, 6, 7].map((seed) => (
+            <button
+              key={seed}
+              type="button"
+              onClick={() => void chooseSeed(seed)}
+              className={`border-border hover:bg-muted min-w-11 border px-2 ${CONTROL}`}
+            >
+              Seed {seed}
+            </button>
+          ))}
+        </div>
+        <div className="mt-2 flex flex-wrap gap-2">
           <button
-            key={seed}
             type="button"
-            onClick={() => void chooseSeed(seed)}
-            className="border-border min-h-11 min-w-11 cursor-pointer rounded-md border px-2 py-2 text-sm"
+            onClick={() =>
+              void sendControl(
+                { action: 'inject', minutes: 74 },
+                'Demo: +74 minutes put on the watched train.'
+              )
+            }
+            className={`border-border hover:bg-muted border px-3 ${CONTROL}`}
           >
-            Seed {seed}
+            Inject +74 min
           </button>
-        ))}
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={() =>
-            void sendControl(
-              { action: 'inject', minutes: 74 },
-              'Demo: +74 minutes put on the watched train.'
-            )
-          }
-          className="border-border min-h-11 cursor-pointer rounded-md border px-3 py-2 text-sm"
-        >
-          Inject +74 min
-        </button>
-        <button
-          type="button"
-          onClick={() => void sendControl({ action: 'arrive' }, 'Demo: clock moved past arrival.')}
-          className="border-border min-h-11 cursor-pointer rounded-md border px-3 py-2 text-sm"
-        >
-          Skip to arrival
-        </button>
-      </div>
-      {note ? <p className="text-sm">{note}</p> : null}
+          <button
+            type="button"
+            onClick={() =>
+              void sendControl({ action: 'arrive' }, 'Demo: clock moved past arrival.')
+            }
+            className={`border-border hover:bg-muted border px-3 ${CONTROL}`}
+          >
+            Skip to arrival
+          </button>
+        </div>
+        {note ? (
+          <p className="mt-2 text-sm" role="status">
+            {note}
+          </p>
+        ) : null}
+      </section>
 
       <section>
         <h2 className="text-lg font-semibold">Watched trips</h2>
@@ -246,6 +275,7 @@ export function ClaimPanels() {
         {typeof money?.data.reason === 'string' ? (
           <p className="mt-2 text-sm">{money.data.reason}</p>
         ) : null}
+        {delaySource ? <p className="text-muted-foreground mt-2 text-sm">{delaySource}</p> : null}
       </section>
 
       <section>
@@ -283,9 +313,14 @@ export function ClaimPanels() {
           ) : null}
           {logEvents.map((event) => (
             <li key={event.id} className="text-sm">
+              {event.status === 'failed' ? (
+                <span className="text-destructive font-medium">Failed: </span>
+              ) : null}
+              {event.status === 'running' ? <span className="font-medium">Checking: </span> : null}
               <span className="font-medium">{event.label}</span>
-              {event.sponsor ? <span> powered by {event.sponsor}</span> : null}
-              {event.status === 'failed' ? <span> failed</span> : null}
+              {event.sponsor && !event.label.includes(event.sponsor) ? (
+                <span> powered by {event.sponsor}</span>
+              ) : null}
               {typeof event.data.summary === 'string' ? (
                 <span className="block">{event.data.summary}</span>
               ) : null}
