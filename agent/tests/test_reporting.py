@@ -1,4 +1,8 @@
+import asyncio
+import json
 from datetime import datetime, timezone
+
+from tools import make_tools
 
 from adapters.grok_real import parse_ticket_json, response_text
 from cases import (
@@ -112,3 +116,30 @@ def test_grok_json_is_parsed_without_inventing_a_delay():
     assert parsed["operator"] == "oebb"
     assert parsed["categories"] == ["RJ"]
     assert "delay_minutes" not in parsed
+
+
+def test_yes_prepares_the_claim_through_the_voice_tools(monkeypatch):
+    class _Job:
+        room = None
+
+    async def _publish(room, event):
+        del room, event
+
+    monkeypatch.setattr("tools.get_job_context", lambda: _Job())
+    monkeypatch.setattr("tools.publish", _publish)
+    book = Book()
+    apply_seed(book, 1, now=NOW)
+    tools = {tool.id: tool for tool in make_tools(book)}
+
+    async def run():
+        refused = json.loads(await tools["prepare_claim"](None))
+        consent = json.loads(await tools["record_consent"](None, True, "yes, prepare it"))
+        ready = json.loads(await tools["prepare_claim"](None))
+        totals = json.loads(await tools["list_money"](None))
+        return refused, consent, ready, totals
+
+    refused, consent, ready, totals = asyncio.run(run())
+    assert refused["ok"] is False
+    assert consent["ok"] is True
+    assert ready["state"] == "ready"
+    assert totals["ok"] is True

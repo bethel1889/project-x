@@ -15,11 +15,11 @@ from cases import (
     assess,
     attach_cause,
     attach_delay,
-    identify_journey,
-    list_money,
+    identify_journey as name_journey,
+    list_money as total_money,
     open_ticket,
-    prepare_claim,
-    record_consent,
+    prepare_claim as build_claim,
+    record_consent as store_consent,
     seed_cause,
     seed_delay,
     seed_fields,
@@ -104,7 +104,7 @@ def make_tools(book: Book):
         Call this only after the user confirms the fields from read_ticket.
         """
         del context
-        payload = identify_journey(book, now=_now())
+        payload = name_journey(book, now=_now())
         await _emit("identify_journey", "Journey", payload)
         return _public(payload)
 
@@ -164,7 +164,7 @@ def make_tools(book: Book):
             transcript: the user's words, kept with the consent record.
         """
         del context
-        payload = record_consent(book, granted=granted, transcript=transcript, now=_now())
+        payload = store_consent(book, granted=granted, transcript=transcript, now=_now())
         await _emit("record_consent", "Consent", payload)
         return _public(payload)
 
@@ -176,7 +176,7 @@ def make_tools(book: Book):
         Do not say it was sent. Do not read out names, addresses or payment details.
         """
         del context
-        payload = prepare_claim(book, now=_now())
+        payload = build_claim(book, now=_now())
         await _emit("prepare_claim", "Claim pack", payload, kind="claim")
         spoken = {key: payload[key] for key in ("ok", "summary", "state") if key in payload}
         return json.dumps(spoken)
@@ -185,7 +185,7 @@ def make_tools(book: Book):
     async def list_money(context: RunContext) -> str:
         """Total the amounts the rules engine has already decided in this call."""
         del context
-        payload = list_money(book)
+        payload = total_money(book)
         await _emit("list_money", "Money", payload, kind="money")
         return _public(payload)
 
